@@ -1,0 +1,245 @@
+import { create } from 'zustand'
+import { api, ApiError, type SavedDraft } from './api'
+import * as D from './draft'
+import { play } from './sound'
+import type { Analysis, Bootstrap, Champion, DataStatus, Live, PersonalStat, Role, Settings } from './types'
+
+export type Page = 'draft' | 'champions' | 'pool' | 'history' | 'data' | 'settings'
+export interface Toast { id: number; text: string; tone: 'info' | 'error'; action?: { label: string; run: () => void } }
+
+interface State {
+  boot: Bootstrap | null; bootError: string
+  champs: Map<number, Champion>; settings: Settings; pool: Record<Role, number[]>; personal: PersonalStat[]; data: DataStatus
+  page: Page; detail: number | null; palette: boolean
+  draft: D.Draft; past: D.Draft[]; future: D.Draft[]
+  analysis: Analysis | null; analysisError: string; preview: number | null
+  live: Live; synced: boolean; paused: boolean
+  saved: SavedDraft[] | null; toasts: Toast[]
+}
+const empty = { boot: null, bootError: '', champs: new Map(), page: 'draft', detail: null, palette: false, draft: D.emptyDraft(), past: [], future: [],
+  analysis: null, analysisError: '', preview: null, live: { state: 'offline' }, synced: false, paused: false, saved: null, toasts: [], personal: [] }
+
+export const useApp = create<State>(() => empty as unknown as State)
+const get = useApp.getState
+const set = useApp.setState
+
+let toastId = 0
+export function toast(text: string, action?: Toast['action'], tone: Toast['tone'] = 'info') {
+  const id = ++toastId
+  set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, action, tone }] }))
+  setTimeout(() => dismiss(id), action ? 7000 : 4000)
+}
+export const dismiss = (id: number) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))
+export const fail = (e: unknown) => {
+  if ((e as Error)?.name !== 'AbortError') toast(e instanceof ApiError ? e.message : 'Something went wrong. Try again.', undefined, 'error')
+}
+
+export async function boot() {
+  set({ bootError: '' })
+  try {
+    const b = await api.bootstrap()
+    const draft = D.revive(b.session) ?? D.emptyDraft('soloq', 'blue', b.settings.role)
+    set({ boot: b, champs: new Map(b.champions.map((c) => [c.key, c])), settings: b.settings, pool: b.pool, personal: b.personal, data: b.data, draft })
+    analyze()
+  } catch (e) {
+    set({ bootError: (e as Error).message })
+  }
+}
+
+let analysisCall: AbortController | null = null
+export async function analyze() {
+  analysisCall?.abort()
+  const mine = (analysisCall = new AbortController())
+  try {
+    const analysis = await api.analyze(D.payload(get().draft), mine.signal)
+    if (!mine.signal.aborted) set({ analysis, analysisError: '' })
+  } catch (e) {
+    if ((e as Error).name !== 'AbortError') set({ analysisError: (e as Error).message })
+  }
+}
+
+let sessionTimer = 0
+function apply(draft: D.Draft) {
+  set({ draft, preview: null })
+  void analyze()
+  clearTimeout(sessionTimer)
+  sessionTimer = window.setTimeout(() => { api.session(draft).catch(() => {}) }, 400)
+}
+
+/** Every change to the board goes through here, which is what makes undo complete. */
+export function commit(next: D.Draft) {
+  const s = get()
+  if (s.synced) return toast('Your League client is controlling this draft.', { label: 'Take over', run: pauseSync })
+  set({ past: [...s.past.slice(-99), s.draft], future: [] })
+  apply(next)
+}
+export function undo() {
+  const { past, draft, future, synced } = get()
+  if (synced || !past.length) return
+  set({ past: past.slice(0, -1), future: [draft, ...future] })
+  apply(past[past.length - 1])
+}
+export function redo() {
+  const { past, draft, future, synced } = get()
+  if (synced || !future.length) return
+  set({ past: [...past, draft], future: future.slice(1) })
+  apply(future[0])
+}
+const sound = (kind: Parameters<typeof play>[0]) => { if (get().settings.sound) requestAnimationFrame(() => setTimeout(() => play(kind))) }
+
+export function lock(champion: number, target?: D.Target): boolean {
+  const { draft, champs } = get()
+  const next = D.place(draft, champion, champs, target)
+  if (!next) {
+    const used = D.taken(draft).has(champion)
+    toast(used ? `${champs.get(champion)?.name} is already used in this draft.` : 'That part of the draft is full.')
+    return false
+  }
+  const kind = draft.mode === 'tournament' ? D.stepTarget(D.step(draft))!.kind : (target ?? draft.target).kind
+  if (!get().synced) sound(D.isFull(next) && !D.isFull(draft) ? 'done' : kind)
+  commit(next)
+  return true
+}
+/** Lock a suggestion into the user's own slot (solo queue) or the current turn. */
+export function lockSuggestion(champion: number, kind: 'pick' | 'ban') {
+  const { draft } = get()
+  if (draft.mode === 'tournament') return lock(champion)
+  const index = ['top', 'jungle', 'mid', 'adc', 'support'].indexOf(draft.role)
+  const next = lock(champion, kind === 'pick' ? { side: draft.side, kind, index } : { side: draft.side, kind, index: null })
+  return next
+}
+export const setTarget = (target: D.Target) => { const { draft } = get(); if (draft.mode === 'soloq') set({ draft: { ...draft, target } }) }
+export const setRole = (role: Role) => {
+  const { draft, synced } = get()
+  if (synced) return
+  commit({ ...draft, role })
+  void saveSettings({ role })
+}
+export function reset() {
+  const { draft } = get()
+  if (D.isEmpty(draft) && !draft.series.length) return
+  commit(D.emptyDraft(draft.mode, draft.side, draft.role, draft.intent))
+  if (!get().synced) toast('Draft cleared.', { label: 'Undo', run: undo })
+}
+export function setMode(mode: D.Draft['mode']) {
+  const { draft } = get()
+  if (mode === draft.mode) return
+  const had = !D.isEmpty(draft)
+  commit(D.emptyDraft(mode, draft.side, draft.role, draft.intent))
+  if (had && !get().synced) toast(`Started a new ${mode === 'soloq' ? 'solo queue' : 'tournament'} draft.`, { label: 'Undo', run: undo })
+}
+
+export async function saveSettings(changes: Partial<Settings>) {
+  const before = get().settings
+  set({ settings: { ...before, ...changes } })
+  try {
+    set({ settings: await api.settings(changes) })
+    if ('comfort_weight' in changes) void analyze()
+  } catch (e) {
+    set({ settings: before })
+    fail(e)
+  }
+}
+export async function savePool(role: Role, champions: number[]) {
+  const before = get().pool
+  set({ pool: { ...before, [role]: champions } })
+  try {
+    set({ pool: await api.pool(role, champions) })
+    void analyze()
+  } catch (e) {
+    set({ pool: before })
+    fail(e)
+  }
+}
+export const setPersonal = (personal: PersonalStat[]) => { set({ personal }); void analyze() }
+
+export async function loadSaved() {
+  try { set({ saved: await api.drafts() }) } catch (e) { fail(e) }
+}
+export async function saveDraft(quiet = false) {
+  const { draft, analysis } = get()
+  try {
+    const { target: _t, series: _s, ...rest } = draft
+    const row = await api.saveDraft({ ...rest, edge: analysis?.edge ?? null })
+    set((s) => ({ saved: s.saved ? [row, ...s.saved] : null }))
+    toast(quiet ? 'Champion select saved to History.' : 'Draft saved.', { label: 'View', run: () => go('history') })
+  } catch (e) { fail(e) }
+}
+export async function removeSaved(row: SavedDraft) {
+  set((s) => ({ saved: s.saved?.filter((r) => r.id !== row.id) ?? null }))
+  try {
+    await api.deleteDraft(row.id)
+    toast('Draft deleted.', { label: 'Undo', run: async () => {
+      try {
+        const again = await api.saveDraft(row)
+        if (row.result || row.note) await api.annotate(again.id, { result: row.result, note: row.note })
+        await loadSaved()
+      } catch (e) { fail(e) }
+    } })
+  } catch (e) { fail(e); void loadSaved() }
+}
+export async function setResult(row: SavedDraft, result: SavedDraft['result']) {
+  const update = (r: SavedDraft['result']) => set((s) => ({ saved: s.saved?.map((x) => (x.id === row.id ? { ...x, result: r } : x)) ?? null }))
+  update(result)
+  try { await api.annotate(row.id, { result }) } catch (e) { update(row.result); fail(e) }
+}
+export function openSaved(row: SavedDraft) {
+  const draft = D.revive({ ...row, series: [] })
+  if (!draft) return toast('This draft could not be opened.', undefined, 'error')
+  commit(draft)
+  if (!get().synced) go('draft')
+}
+
+export const go = (page: Page) => set({ page, detail: null, palette: false })
+export const openChampion = (detail: number | null) => set({ detail, palette: false })
+
+// -- League client sync ------------------------------------------------------ //
+export function pauseSync() { set({ paused: true, synced: false }); toast('Sync paused for this champion select.', { label: 'Resume', run: () => set({ paused: false }) }) }
+
+let livePhase = ''
+let liveJson = ''
+let liveBusy = false
+export async function pollLive() {
+  const s = get()
+  if (liveBusy || !s.boot || !s.settings.live_sync) {
+    if (s.synced && !s.settings?.live_sync) set({ synced: false, live: { state: 'offline' } })
+    return
+  }
+  liveBusy = true
+  try {
+    const live = await api.live()
+    const now = get()
+    if (live.state === 'drafting' && live.session) {
+      set({ live })
+      livePhase = live.session.phase
+      if (now.paused) return
+      const next = D.fromLive(now.draft, live.session)
+      const json = JSON.stringify(D.payload(next))
+      if (!now.synced) {
+        set({ synced: true, past: D.isEmpty(now.draft) ? now.past : [...now.past, now.draft], future: [], page: 'draft', detail: null })
+        toast('Champion select found. Following along.')
+        liveJson = ''
+      }
+      if (json !== liveJson) {
+        liveJson = json
+        apply(next)
+      }
+    } else {
+      const finished = now.synced && ['FINALIZATION', 'GAME_STARTING'].includes(livePhase)
+      set({ live, synced: false, paused: false })
+      livePhase = ''
+      if (finished) await saveDraft(true)
+    }
+  } catch { set({ live: { state: 'offline' }, synced: false }) } finally { liveBusy = false }
+}
+
+export async function refreshData() {
+  try {
+    const data = await api.data()
+    const changed = data.version !== get().data?.version
+    set({ data })
+    if (changed) void analyze()
+    return data
+  } catch { return null }
+}
+export const setData = (data: DataStatus) => set({ data })
