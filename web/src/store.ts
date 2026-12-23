@@ -129,27 +129,37 @@ export function setMode(mode: D.Draft['mode']) {
   if (had && !get().synced) toast(`Started a new ${mode === 'soloq' ? 'solo queue' : 'tournament'} draft.`, { label: 'Undo', run: undo })
 }
 
-export async function saveSettings(changes: Partial<Settings>) {
-  const before = get().settings
-  set({ settings: { ...before, ...changes } })
-  try {
-    set({ settings: await api.settings(changes) })
-    if ('comfort_weight' in changes) void analyze()
-  } catch (e) {
-    set({ settings: before })
-    fail(e)
+/** Runs saves one at a time and applies only the newest reply, so quick clicks never undo each other. */
+function saver<T>(apply: (value: T) => void, reload: () => Promise<T>) {
+  let queue: Promise<unknown> = Promise.resolve()
+  let latest = 0
+  return (send: () => Promise<T>) => {
+    const mine = ++latest
+    const done = queue.then(async () => {
+      try {
+        const value = await send()
+        if (mine === latest) apply(value)
+      } catch (e) {
+        fail(e)
+        if (mine === latest) await reload().then(apply, () => {})
+      }
+    })
+    queue = done
+    return done
   }
 }
+const queueSettings = saver<Settings>((settings) => set({ settings }), async () => (await api.bootstrap()).settings)
+const queuePool = saver<Record<Role, number[]>>((pool) => set({ pool }), async () => (await api.bootstrap()).pool)
+
+export async function saveSettings(changes: Partial<Settings>) {
+  set({ settings: { ...get().settings, ...changes } })
+  await queueSettings(() => api.settings(changes))
+  if ('comfort_weight' in changes) void analyze()
+}
 export async function savePool(role: Role, champions: number[]) {
-  const before = get().pool
-  set({ pool: { ...before, [role]: champions } })
-  try {
-    set({ pool: await api.pool(role, champions) })
-    void analyze()
-  } catch (e) {
-    set({ pool: before })
-    fail(e)
-  }
+  set({ pool: { ...get().pool, [role]: champions } })
+  await queuePool(() => api.pool(role, champions))
+  void analyze()
 }
 export const setPersonal = (personal: PersonalStat[]) => { set({ personal }); void analyze() }
 

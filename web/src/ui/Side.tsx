@@ -197,7 +197,7 @@ function Coach() {
 export function SidePanel() {
   const [tab, setTab] = useState<'picks' | 'bans' | 'teams' | 'coach'>('picks')
   const error = useApp((s) => s.analysisError)
-  const kind = useApp((s) => (s.draft.mode === 'tournament' ? D.stepTarget(D.step(s.draft))?.kind : null))
+  const kind = useApp((s) => (s.draft.mode === 'tournament' ? D.stepTarget(D.step(s.draft))?.kind : s.draft.target.kind))
   const turn = useApp((s) => (s.synced ? s.live.session?.turn : null))
   useEffect(() => { if (kind) setTab((t) => (t === 'picks' || t === 'bans' ? (kind === 'ban' ? 'bans' : 'picks') : t)) }, [kind])
   useEffect(() => { if (turn === 'ban') setTab('bans'); if (turn === 'pick') setTab('picks') }, [turn])
