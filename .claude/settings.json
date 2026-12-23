@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(& \".venv\\\\Scripts\\\\python.exe\" --version)",
+      "PowerShell(& \".venv\\\\Scripts\\\\python.exe\" -c \"import nicegui, requests; print\\('nicegui', nicegui.__version__\\)\")",
+      "PowerShell(& \".venv\\\\Scripts\\\\python.exe\" -c \"import json; d=json.load\\(open\\('data/cache/champions_16.11.1_en_US.json',encoding='utf-8'\\)\\); print\\('champs', len\\(d\\)\\); print\\(d[0]['name'], d[0]['roles'], list\\(d[0]['profile'].keys\\(\\)\\)\\)\")",
+      "PowerShell(& \".venv\\\\Scripts\\\\python.exe\" -c \"import src.config, src.utils, src.db, src.profiles, src.matchups, src.archetype, src.ddragon, src.history, src.services, src.recommender; print\\('imports OK'\\)\")",
+      "PowerShell(& \".venv\\\\Scripts\\\\python.exe\" -c \"import src.ollama_client, src.summoner, src.simulator, src.report; print\\('OK'\\)\")",
+      "Bash(\".venv\\\\Scripts\\\\python.exe\" -c \"import src.styles; import src.web_ui; print\\('web_ui import OK'\\)\")",
+      "Bash(\".venv\\\\Scripts\\\\python.exe\" -m pytest --version)",
+      "Bash(\".venv\\\\Scripts\\\\python.exe\" -m pip install pytest)",
+      "Bash(\".venv\\\\Scripts\\\\python.exe\" -m pytest tests/ -q)",
+      "Bash(\".venv\\\\Scripts\\\\python.exe\" -m compileall -q src app.py tests)",
+      "Bash('.venv\\\\Scripts\\\\python.exe' -c ' *)",
+      "Bash(LDA_NATIVE=false LDA_PORT=8099 OLLAMA_ENABLED=false \".venv/Scripts/python.exe\" app.py)",
+      "Bash(curl -s -o /tmp/lda_index.html -w \"HTTP_STATUS:%{http_code}\\\\n\" http://localhost:8099/)",
+      "Read(//tmp/**)",
+      "Bash(\".venv/Scripts/python.exe\" -m compileall -q src)",
+      "Bash(\".venv/Scripts/python.exe\" -c \"import src.web_ui; print\\('OK'\\)\")",
+      "Bash(\".venv/Scripts/python.exe\" -m pytest tests/ -q)",
+      "Bash(\".venv/Scripts/python.exe\" -m compileall -q src tests)",
+      "Bash(\".venv/Scripts/python.exe\" -c \"import src.champselect, src.web_ui; print\\('IMPORT OK'\\)\")",
+      "Bash(\".venv/Scripts/python.exe\" -c \"import src.web_ui; print\\('IMPORT OK'\\)\")"
+    ]
+  }
+}
