@@ -76,6 +76,7 @@ class Model:
     duo: dict = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
     bans: dict = field(default_factory=lambda: defaultdict(int))
     curve: dict = field(default_factory=lambda: defaultdict(lambda: [0, 0]))
+    scale: float = 0.5   # how far raw draft estimates can be trusted, learned by calibrate()
 
     def add(self, m: Match) -> None:
         self.matches += 1
@@ -157,6 +158,27 @@ class Model:
         return {r: n / total for r, n in counts.items() if n} if total else {}
 
 
+def _log_loss(pairs) -> float:
+    return -sum(math.log(p if won else 1 - p) for p, won in pairs) / len(pairs)
+
+
+def calibrate(rows: list[Match], folds: int = 3) -> float:
+    """How much to shrink raw draft estimates, judged only on matches each model has not seen."""
+    if len(rows) < 600:
+        return 0.5
+    rows = rows[:]
+    random.Random(11).shuffle(rows)
+    blue = logit(sum(m.blue_win for m in rows) / len(rows))
+    raw = []
+    for f in range(folds):
+        model = Model()
+        for i, m in enumerate(rows):
+            if i % folds != f:
+                model.add(m)
+        raw += [(model.draft_logit(dict(enumerate(m.blue)), dict(enumerate(m.red))), m.blue_win) for m in rows[f::folds]]
+    return min((x / 20 for x in range(2, 31)), key=lambda k: _log_loss([(sigmoid(blue + k * x), y) for x, y in raw]))
+
+
 def backtest(matches: Iterable[Match], holdout: float = 0.2, seed: int = 7) -> dict:
     """Train on most matches, predict the winner of the ones the model never saw."""
     rows = list(matches)
@@ -167,16 +189,14 @@ def backtest(matches: Iterable[Match], holdout: float = 0.2, seed: int = 7) -> d
     model = Model()
     for m in rows[:cut]:
         model.add(m)
+    model.scale = calibrate(rows[:cut])
     test = rows[cut:]
     blue_rate = sum(m.blue_win for m in rows[:cut]) / cut
     side = logit(blue_rate)
     scored = []
     for m in test:
         x = model.draft_logit(dict(enumerate(m.blue)), dict(enumerate(m.red)))
-        scored.append((sigmoid(side + x), m.blue_win))
-
-    def loss(ps):
-        return -sum(math.log(p if y else 1 - p) for p, y in ps) / len(ps)
+        scored.append((sigmoid(side + model.scale * x), m.blue_win))
 
     hits = sum((p > 0.5) == bool(y) for p, y in scored)
     acc = hits / len(scored)
@@ -186,8 +206,9 @@ def backtest(matches: Iterable[Match], holdout: float = 0.2, seed: int = 7) -> d
         'accuracy': round(acc * 100, 1),
         'margin': round(196 * math.sqrt(acc * (1 - acc) / len(scored)), 1),
         'baseline': round(max(sum(y for _, y in scored), len(scored) - sum(y for _, y in scored)) / len(scored) * 100, 1),
-        'logLoss': round(loss(scored), 4),
-        'baselineLogLoss': round(loss([(blue_rate, y) for _, y in scored]), 4),
+        'logLoss': round(_log_loss(scored), 4),
+        'baselineLogLoss': round(_log_loss([(blue_rate, y) for _, y in scored]), 4),
+        'scale': model.scale,
         'confidentCount': len(confident),
         'confidentAccuracy': round(sum((p > 0.5) == bool(y) for p, y in confident) / len(confident) * 100, 1) if confident else None,
     }
@@ -251,8 +272,10 @@ class StatsStore:
     def rebuild(self) -> Model:
         patches = self.active_patches()
         model = Model(patches=patches)
-        for m in self.load(patches):
+        rows = self.load(patches)
+        for m in rows:
             model.add(m)
+        model.scale = calibrate(rows)
         self.model = model
         return model
 

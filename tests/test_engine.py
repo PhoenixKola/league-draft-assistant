@@ -70,6 +70,7 @@ def test_backtest_finds_planted_signal_and_not_noise(catalog):
     assert real['accuracy'] - real['margin'] > real['baseline']
     noise = backtest(make_matches(catalog, 6000, seed=9))
     assert abs(noise['accuracy'] - 50) < 5
+    assert real['logLoss'] < real['baselineLogLoss'] and noise['scale'] < real['scale']
     assert not backtest(matches[:50])['ok']
 
 

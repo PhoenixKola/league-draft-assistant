@@ -198,7 +198,7 @@ class Engine:
                 if lane_games:
                     wr = lane_wins / lane_games * 100
                     add('lane', f'Lane vs {foe_name}', clamp(lane_edge * POINTS_PER_WR * 1.4, -18, 18),
-                        f'{wr:.0f}% over {lane_games} games, adjusted for sample size')
+                        f'Won {lane_wins} of {lane_games} games, adjusted for sample size')
                     if abs(lane_edge) >= 0.8 and lane_games < 20:
                         text = f'{"Ahead of" if lane_edge > 0 else "Behind"} {foe_name} so far: won {lane_wins} of {lane_games} games'
                         if lane_edge > 0:
@@ -440,7 +440,7 @@ class Engine:
         picks = self.suggest(d, acting, targets, player if mine else None, limit, teams)
         edge = None
         if self.has_data and teams['blue'] and teams['red']:
-            prob = sigmoid(self.model.draft_logit(
+            prob = sigmoid(self.model.scale * self.model.draft_logit(
                 {ROLES.index(r): k for r, k in teams['blue'].items()}, {ROLES.index(r): k for r, k in teams['red'].items()}))
             edge = round(prob * 100, 1)
         return {
