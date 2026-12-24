@@ -10,6 +10,7 @@ import pytest
 from src import library as library_module
 from src.collector import Collector, parse_match
 from src.db import Database
+from src.gear import Gear
 from src.images import ImageCache
 from src.library import Library
 from src.riot_account import import_record, save_key
@@ -199,12 +200,13 @@ def test_key_is_validated_and_other_env_lines_survive(tmp_path):
 
 
 def test_images_refuse_paths_and_survive_offline(tmp_path, catalog):
-    cache = ImageCache(catalog, tmp_path / 'img', tmp_path / 'none')
+    cache = ImageCache(catalog, Gear(), tmp_path / 'img', tmp_path / 'none')
     assert cache.ability('Q', '../../.env') is None and cache.ability('Q', 'x.png') is None
     assert cache.champion('icon', 103) is None and cache.champion('evil', 103) is None
     (tmp_path / 'none' / 'icon').mkdir(parents=True)
     (tmp_path / 'none' / 'icon' / '103.png').write_bytes(b'x')
     assert cache.champion('icon', 103)
+    assert cache.item('item', 3153) is None and cache.item('item', 999999) is None and cache.item('evil', 1) is None
 
 
 def test_database_file_is_plain_sqlite(tmp_path):

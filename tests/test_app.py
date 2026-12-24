@@ -147,14 +147,14 @@ def test_client_is_followed_through_its_lockfile(web, tmp_path):
             pass
     server = HTTPServer(('127.0.0.1', 0), Lcu)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    assert web.get('/api/live').json() == {'state': 'offline'}
+    assert web.get('/api/live').json()['state'] == 'offline'
     (tmp_path / 'lockfile').write_text(f'LeagueClient:1:{server.server_port}:pw:http')
-    assert web.get('/api/live').json() == {'state': 'idle'}
+    assert web.get('/api/live').json() ['state'] == 'idle'
     state['code'] = 200
     assert web.get('/api/live').json()['state'] == 'drafting'
     server.shutdown()
     server.server_close()
-    assert web.get('/api/live').json() == {'state': 'offline'}
+    assert web.get('/api/live').json()['state'] == 'offline'
     assert {m for m, _ in methods} == {'GET'}
 
 

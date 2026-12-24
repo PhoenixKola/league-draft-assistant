@@ -7,7 +7,7 @@ import { Button, RoleIcon, Segmented } from '../ui/bits'
 import { Select } from '../ui/Select'
 
 const REGION: Record<string, string> = { europe: 'Europe', americas: 'Americas', asia: 'Korea and Japan', sea: 'Southeast Asia' }
-const KEY = { none: 'No key added', unchecked: 'Key added, not checked yet', ok: 'Key works', rejected: 'Riot rejected this key' }
+const KEY = { none: 'No key added', unchecked: 'Key added, not checked yet', ok: 'Key works', waiting: 'Waiting for Riot to activate this key', rejected: 'This key has expired or is not valid' }
 
 export function KeyForm() {
   const { data } = useApp()
@@ -16,7 +16,11 @@ export function KeyForm() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true)
-    try { setData(await api.setKey(key)); setKey(''); toast('Riot key saved and working.') } catch (err) { fail(err); void refreshData() } finally { setBusy(false) }
+    try {
+      const saved = await api.setKey(key)
+      setData(saved); setKey('')
+      toast(saved.keyState === 'ok' ? 'Riot key saved and working.' : 'Key saved. Riot can take a few minutes to activate a new key, so the app keeps checking.')
+    } catch (err) { fail(err); void refreshData() } finally { setBusy(false) }
   }
   return (
     <form className="row" onSubmit={submit}>
@@ -45,20 +49,20 @@ export function DataPage() {
       <section className="block big">
         <div className="count"><b>{(data.activeMatches || data.total).toLocaleString()}</b><span>matches in use{data.activePatches.length ? `, patches ${data.activePatches.join(' and ')}` : ''}</span></div>
         <div className="progress" role="progressbar" aria-valuenow={Math.min(100, Math.round((data.total / goal) * 100))} aria-valuemin={0} aria-valuemax={100} aria-label="Match data collected"><motion.i animate={{ width: `${Math.min(100, (data.total / goal) * 100)}%` }} /></div>
-        <p className="dim">{data.activeMatches < data.minimum ? `Statistics switch on at ${data.minimum.toLocaleString()} matches.` : `${data.laneMatchups.toLocaleString()} lane matchups seen, ${data.laneMatchups50.toLocaleString()} with 50 games or more. Around ${goal.toLocaleString()} matches gives solid coverage of common lanes.`}</p>
+        <p className="dim">{data.activeMatches < data.minimum ? `Statistics switch on at ${data.minimum.toLocaleString()} matches.` : `${data.laneMatchups.toLocaleString()} lane matchups seen, ${data.laneMatchups50.toLocaleString()} with 50 games or more. Around ${goal.toLocaleString()} matches gives solid coverage of common lanes.`}{!!data.builds && ` Runes and items come from ${data.builds.toLocaleString()} of them.`}</p>
         {c.running ? <div className="row"><span className="live"><i />{c.stopping ? 'Stopping' : `Collecting: ${c.added.toLocaleString()} new this session`}</span><Button onClick={() => act(api.stopCollect)} disabled={busy || c.stopping}>Stop</Button></div> : <>
           <div className="row checks">{boot!.regions.map((r) => <label key={r} className="check"><input type="checkbox" checked={regions.includes(r)} onChange={() => setRegions(regions.includes(r) ? regions.filter((x) => x !== r) : [...regions, r])} />{REGION[r]}</label>)}</div>
           <div className="row"><span className="select-inline">Rank<Select label="Rank" value={tier} onChange={setTier} options={boot!.tiers.map((t) => ({ id: t, label: t === 'MASTER+' ? 'Master and above' : t[0] + t.slice(1).toLowerCase() }))} /></span>
             <Button variant="solid" disabled={busy || !regions.length || data.keyState === 'none'} onClick={() => act(() => api.collect(regions, tier))}>{busy ? 'Starting' : 'Collect matches'}</Button></div></>}
         {c.error && <p className="notice error">{c.error}</p>}
       </section>
-      <section className="block"><h3>Riot API key</h3><p className="dim">Stored only in this app's .env file. Development keys expire after 24 hours, but matches you already collected stay. Get a key at developer.riotgames.com.</p><KeyForm /></section>
+      <section className="block"><h3>Riot API key</h3><p className="dim">Only needed to collect new matches or import your record. Drafting, builds and live sync work without it. It is stored only in this app's .env file. Development keys expire after 24 hours, but matches you already collected stay. Get a key at developer.riotgames.com.</p><KeyForm /></section>
       <section className="block"><h3>How good are the predictions?</h3><p className="dim">Hides a fifth of the matches, learns from the rest, then predicts who won from picks alone.</p>
         <Button disabled={testing || data.total < 200} onClick={async () => { setTesting(true); try { setTest(await api.backtest()) } catch (e) { fail(e) } finally { setTesting(false) } }}>{testing ? 'Testing' : 'Run the test'}</Button>
         {test && (test.ok ? <><dl className="stats"><div><dt>Correct</dt><dd>{test.accuracy}%<small>±{test.margin}</small></dd></div><div><dt>Always guessing one side</dt><dd>{test.baseline}%</dd></div>{test.confidentAccuracy != null && <div><dt>When confident</dt><dd>{test.confidentAccuracy}%<small>{test.confidentCount} games</small></dd></div>}<div><dt>Unseen matches</dt><dd>{test.tested!.toLocaleString()}</dd></div></dl>
           <p className="dim">{test.accuracy! - test.margin! > test.baseline! ? 'Better than guessing, beyond what luck explains.' : 'Not clearly better than guessing yet. Collect more matches.'} Drafts decide only a small part of a game, so numbers in the mid-50s are realistic.</p></> : <p className="notice">{test.message}</p>)}
       </section>
-      <section className="block"><h3>League client</h3><p className="dim">Follows champion select automatically. It only reads picks and bans: never player names, and it never acts for you.</p>
+      <section className="block"><h3>League client</h3><p className="dim">Follows champion select automatically. It reads picks and bans, never player names, and it never picks or bans for you. The only thing it can change is its own rune page, when you ask.</p>
         <div className="row"><span className={`state ${!settings.live_sync ? '' : live.state === 'offline' ? 'none' : 'ok'}`}><i />{!settings.live_sync ? 'Turned off' : live.state === 'offline' ? 'Waiting for the client to open' : live.state === 'idle' ? 'Connected, waiting for champion select' : 'In champion select'}</span>
           <Button onClick={() => saveSettings({ live_sync: !settings.live_sync })}>{settings.live_sync ? 'Turn off' : 'Turn on'}</Button></div></section>
     </main>
@@ -76,6 +80,7 @@ export function SettingsPage() {
       <header className="page-head"><div><h1>Settings</h1><p>Changes save as you make them.</p></div></header>
       <section className="block rows"><h3>Drafting</h3>
         <div><span>Main role<small>Used when you start a new draft</small></span><Segmented label="Main role" value={settings.role} onChange={(role) => set({ role })} options={ROLES.map((r) => ({ id: r, label: <RoleIcon role={r} />, title: ROLE_NAME[r] }))} /></div>
+        <div><span>Send runes when I lock in<small>Puts the most used page in your client. Your own pages are never changed.</small></span><Segmented label="Send runes when I lock in" value={settings.auto_runes ? 'on' : 'off'} onChange={(v) => set({ auto_runes: v === 'on' })} options={[{ id: 'on', label: 'On' }, { id: 'off', label: 'Off' }]} /></div>
         <div><label htmlFor="comfort">Comfort<small>How strongly your own champions are favoured</small></label><span className="row"><input id="comfort" type="range" min={0} max={1} step={0.1} value={comfort} style={{ '--fill': `${comfort * 100}%` } as React.CSSProperties} onChange={(e) => setComfort(+e.target.value)} onPointerUp={() => set({ comfort_weight: comfort })} onKeyUp={() => set({ comfort_weight: comfort })} /><b className="num">{Math.round(comfort * 100)}%</b></span></div>
       </section>
       <section className="block rows"><h3>Coach</h3>

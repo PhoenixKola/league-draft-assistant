@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { api, ApiError, type SavedDraft } from './api'
 import * as D from './draft'
 import { play } from './sound'
-import type { Analysis, Bootstrap, Champion, DataStatus, Live, PersonalStat, Role, Settings } from './types'
+import type { Analysis, Bootstrap, Champion, DataStatus, Gear, Live, PersonalStat, Role, RunePage, Settings } from './types'
 
 export type Page = 'draft' | 'champions' | 'pool' | 'history' | 'data' | 'settings'
 export interface Toast { id: number; text: string; tone: 'info' | 'error'; action?: { label: string; run: () => void } }
@@ -13,10 +13,12 @@ interface State {
   page: Page; detail: number | null; palette: boolean
   draft: D.Draft; past: D.Draft[]; future: D.Draft[]
   analysis: Analysis | null; analysisError: string; preview: number | null
+  gear: Gear | null; panel: 'build' | 'grid'; focus: number | null; typed: string
   live: Live; synced: boolean; paused: boolean
   saved: SavedDraft[] | null; toasts: Toast[]
 }
 const empty = { boot: null, bootError: '', champs: new Map(), page: 'draft', detail: null, palette: false, draft: D.emptyDraft(), past: [], future: [],
+  gear: null, panel: 'grid', focus: null, typed: '',
   analysis: null, analysisError: '', preview: null, live: { state: 'offline' }, synced: false, paused: false, saved: null, toasts: [], personal: [] }
 
 export const useApp = create<State>(() => empty as unknown as State)
@@ -37,6 +39,7 @@ export const fail = (e: unknown) => {
 export async function boot() {
   set({ bootError: '' })
   try {
+    api.gear().then((gear) => set({ gear }), fail)
     const b = await api.bootstrap()
     const draft = D.revive(b.session) ?? D.emptyDraft('soloq', 'blue', b.settings.role)
     set({ boot: b, champs: new Map(b.champions.map((c) => [c.key, c])), settings: b.settings, pool: b.pool, personal: b.personal, data: b.data, draft })
@@ -201,12 +204,42 @@ export function openSaved(row: SavedDraft) {
 }
 
 export const go = (page: Page) => set({ page, detail: null, palette: false })
+/** Show the build for a champion without changing the draft. */
+export const plan = (focus: number) => set({ focus, panel: 'build', preview: null })
+export async function sendRunes(champion: number, page: RunePage) {
+  try {
+    await api.sendRunes(champion, page)
+    toast(`${get().champs.get(champion)?.name} runes are selected in your client.`)
+    return true
+  } catch (e) { fail(e); return false }
+}
 export const openChampion = (detail: number | null) => set({ detail, palette: false })
 
 // -- League client sync ------------------------------------------------------ //
 export function pauseSync() { set({ paused: true, synced: false }); toast('Sync paused for this champion select.', { label: 'Resume', run: () => set({ paused: false }) }) }
 
 let livePhase = ''
+let liveTurn: string | null = null
+let settled = 0
+let runesFor = 0
+function react(live: Live) {
+  const { champs, settings, saved } = get()
+  const session = live.session
+  if (session?.turn && session.turn !== liveTurn) sound('turn')
+  liveTurn = session?.turn ?? null
+  const mine = session?.[session.side].find((x) => x?.me)
+  if (!session) runesFor = 0
+  if (settings.auto_runes && mine?.locked && mine.champion && mine.champion !== runesFor) {
+    const champion = (runesFor = mine.champion)
+    api.build({ ...D.payload(D.fromLive(get().draft, session!)), champion, championRole: session!.role }).then((b) => { if (b.runes?.[0]) void sendRunes(champion, b.runes[0]) }, fail)
+  }
+  const done = live.settled
+  if (done && done.count > settled) {
+    toast(`${done.result === 'win' ? 'Win' : 'Loss'} with ${champs.get(done.champion!)?.name} saved to History.`)
+    if (saved) void loadSaved()
+  }
+  settled = done?.count ?? settled
+}
 let liveJson = ''
 let liveBusy = false
 export async function pollLive() {
@@ -219,6 +252,7 @@ export async function pollLive() {
   try {
     const live = await api.live()
     const now = get()
+    react(live)
     if (live.state === 'drafting' && live.session) {
       set({ live })
       livePhase = live.session.phase
@@ -226,7 +260,7 @@ export async function pollLive() {
       const next = D.fromLive(now.draft, live.session)
       const json = JSON.stringify(D.payload(next))
       if (!now.synced) {
-        set({ synced: true, past: D.isEmpty(now.draft) ? now.past : [...now.past, now.draft], future: [], page: 'draft', detail: null })
+        set({ synced: true, past: D.isEmpty(now.draft) ? now.past : [...now.past, now.draft], future: [], page: 'draft', detail: null, panel: 'build', focus: null })
         toast('Champion select found. Following along.')
         liveJson = ''
       }
@@ -237,6 +271,10 @@ export async function pollLive() {
     } else {
       const finished = now.synced && ['FINALIZATION', 'GAME_STARTING'].includes(livePhase)
       set({ live, synced: false, paused: false })
+      if (finished) {
+        const { draft, champs } = get(), foe = D.other(draft.side)
+        apply({ ...draft, [foe]: D.arrange(draft[foe], champs) })
+      }
       livePhase = ''
       if (finished) await saveDraft(true)
     }

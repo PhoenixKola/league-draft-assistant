@@ -12,12 +12,14 @@ import requests
 
 from .champions import Catalog
 from .config import BUNDLED_IMAGES, DD_BASE, IMAGE_DIR
+from .gear import Gear
 
 _ABILITY = re.compile(r'^[A-Za-z0-9_.\-]+\.png$')
 
 
 class ImageCache:
-    def __init__(self, catalog: Catalog, root: Path = IMAGE_DIR, bundled: Path = BUNDLED_IMAGES):
+    def __init__(self, catalog: Catalog, gear: Gear, root: Path = IMAGE_DIR, bundled: Path = BUNDLED_IMAGES):
+        self.gear = gear
         self.catalog, self.root, self.bundled = catalog, Path(root), Path(bundled)
         self._session = requests.Session()
 
@@ -40,6 +42,15 @@ class ImageCache:
         folder = 'passive' if slot == 'P' else 'spell'
         return self._fetch(f'{DD_BASE}/cdn/{self.catalog.version}/img/{folder}/{filename}', f'{folder}/{filename}')
 
+    def item(self, kind: str, key: int) -> Optional[Path]:
+        url = self.gear.icon_url(kind, key)
+        return self._fetch(url, f'{kind}/{key}.png') if url else None
+
+    def prefetch_gear(self) -> None:
+        wanted = [('item', i) for i in self.gear.items] + [('rune', i) for i in self.gear.runes] + [('spell', i) for i in self.gear.spells]
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(lambda x: self.item(*x), wanted))
+
     def _fetch(self, url: str, name: str) -> Optional[Path]:
         for base in (self.root, self.bundled):
             if (base / name).is_file():
@@ -61,6 +72,3 @@ class ImageCache:
         with ThreadPoolExecutor(6) as pool:
             for kind in kinds:
                 list(pool.map(lambda k: self.champion(kind, k), list(self.catalog.by_key)))
-
-    def prefetch_async(self) -> None:
-        threading.Thread(target=self.prefetch, args=(('icon', 'loading', 'splash'),), daemon=True, name='image-prefetch').start()

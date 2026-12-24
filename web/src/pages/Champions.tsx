@@ -5,6 +5,7 @@ import { api, img } from '../api'
 import { fail, go, openChampion, savePool, useApp } from '../store'
 import { ROLE_NAME, ROLES, type ChampionDetail, type MatchRow, type Role, type TierRow, type Trait } from '../types'
 import { Button, Icon, RoleIcon, Segmented, signed, useName } from '../ui/bits'
+import { BuildView } from '../ui/Build'
 import { searchChampions } from '../ui/Grid'
 
 export function ChampionsPage() {
@@ -98,6 +99,7 @@ export function ChampionPage({ champion }: { champion: number }) {
           <dl className="stats">{stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
         </div>
       </div>
+      <section className="block detail-build"><BuildView champion={champion} role={at} /></section>
       <div className="detail-grid">
         <Matches title="Wins against" rows={d?.strong ?? []} empty={none} />
         <Matches title="Struggles against" rows={d?.weak ?? []} empty={none} />

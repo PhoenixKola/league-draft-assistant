@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Optional
 from urllib.parse import urlsplit
@@ -13,12 +15,14 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from .advice import Advisor
 from .champions import Catalog
 from .coach import PERSONALITIES, Coach, describe, written_summary
 from .collector import TIERS, Collector
-from .config import DB_FILE, STATS_FILE, WEB_DIR
+from .config import BUNDLED_MATCHES, DB_FILE, ROLES, STATS_FILE, WEB_DIR
 from .db import Database
 from .engine import INTENTS, MIN_DATA, DraftInput, Engine, Pick
+from .gear import Gear
 from .images import ImageCache
 from .library import Library
 from .live import LiveClient
@@ -46,6 +50,18 @@ class DraftIn(BaseModel):
     bans: dict[Side, list[Optional[int]]] = Field(default_factory=dict)
     unavailable: list[int] = Field(default_factory=list, max_length=60)
     acting: Optional[Side] = None
+
+
+class BuildIn(DraftIn):
+    champion: int
+    championRole: Optional[Role] = None
+
+
+class RunesIn(BaseModel):
+    champion: int
+    primary: int
+    sub: int
+    perks: list[int] = Field(min_length=9, max_length=9)
 
 
 class SaveIn(DraftIn):
@@ -86,24 +102,39 @@ class Services:
         self.library = Library(self.db, self.catalog)
         self.stats = StatsStore(Path(stats_path))
         self.engine = Engine(self.catalog)
-        self.images = ImageCache(self.catalog)
+        self.gear = Gear()
+        self.advisor = Advisor(self.catalog, self.stats, self.engine, self.gear)
+        self.images = ImageCache(self.catalog, self.gear)
         self.collector = Collector(self.stats, on_update=self.publish)
         self.live = LiveClient()
         self.coach = Coach()
-        self.key_state = 'unchecked'
+        self._key = ('', 'unchecked')
+        self._key_watch = 0
+        self._settle_at = 0.0
+        self.settled: dict = {'count': 0}
         self.version = 0
 
     def publish(self) -> None:
         self.engine.set_model(self.stats.model)
+        self.advisor.clear()
         self.version += 1
 
     def start_background(self) -> None:
         def boot():
+            self.stats.import_bundle(BUNDLED_MATCHES)
             self.stats.rebuild()
             self.publish()
             if self.catalog.refresh():
                 self.publish()
+            if self.gear.refresh(self.catalog.version):
+                self.publish()
+            if current_key():
+                try:
+                    self.check_key()
+                except (RiotError, HTTPException):
+                    pass
             self.images.prefetch(('icon', 'loading', 'splash'))
+            self.images.prefetch_gear()
         threading.Thread(target=boot, daemon=True, name='boot').start()
 
     def riot(self) -> RiotApi:
@@ -111,6 +142,90 @@ class Services:
         if not key:
             raise HTTPException(400, 'Add a Riot API key first.')
         return RiotApi(key)
+
+    # -- Riot key ------------------------------------------------------------ #
+    @property
+    def key_state(self) -> str:
+        key = current_key()
+        return 'none' if not key else self._key[1] if self._key[0] == key else 'unchecked'
+
+    @key_state.setter
+    def key_state(self, state: str) -> None:
+        self._key = (current_key(), state)
+
+    def check_key(self) -> None:
+        try:
+            self.riot().get(self.library.settings()['riot_region'], '/lol/status/v4/platform-data', max_wait=10)
+        except RiotError as exc:
+            if exc.status in (401, 403):
+                self.key_state = 'rejected'
+            raise
+        self.key_state = 'ok'
+
+    def accept_key(self, every: float = 15.0, tries: int = 40) -> None:
+        """Riot can take several minutes to activate a new key, so a refusal is not final at first."""
+        try:
+            return self.check_key()
+        except RiotError as exc:
+            if exc.status not in (401, 403):
+                raise
+        self.key_state = 'waiting'
+        self._key_watch += 1
+        turn, key = self._key_watch, current_key()
+
+        def watch():
+            for _ in range(tries):
+                time.sleep(every)
+                if turn != self._key_watch or current_key() != key or self._key[1] == 'ok':
+                    return
+                try:
+                    return self.check_key()
+                except RiotError:
+                    self.key_state = 'waiting'
+            self.key_state = 'rejected'
+        threading.Thread(target=watch, daemon=True, name='key-watch').start()
+
+    # -- results ------------------------------------------------------------- #
+    def settle_soon(self) -> None:
+        if time.monotonic() >= self._settle_at:
+            self._settle_at = time.monotonic() + 20
+            threading.Thread(target=self.settle_results, daemon=True, name='results').start()
+
+    def settle_results(self) -> None:
+        """Fills in win or loss for drafts followed from the client, once per draft."""
+        done = set(self.db.get_setting('settled', []))
+        now, open_drafts = datetime.now().timestamp(), []
+        for d in self.library.drafts(10):
+            slot = d[d['side']][ROLES.index(d['role'])] if d['mode'] == 'soloq' else None
+            try:
+                at = datetime.fromisoformat(d['timestamp']).timestamp()
+            except ValueError:
+                continue
+            if slot and not d['result'] and d['id'] not in done and now - at < 86400:
+                open_drafts.append((d['id'], slot['champion'], at))
+        if not open_drafts:
+            return
+        try:
+            games = self.live.recent_games()
+        except ValueError:
+            return
+        for draft_id, champion, at in open_drafts:
+            game = next((g for g in games if g['champion'] == champion and -900 <= g['started'] - at <= 1200), None)
+            if game:
+                result = 'win' if game['win'] else 'loss'
+                self.library.annotate(draft_id, {'result': result})
+                done.add(draft_id)
+                self.db.set_setting('settled', sorted(done)[-200:])
+                self.settled = {'count': self.settled['count'] + 1, 'champion': champion, 'result': result}
+
+    def build(self, d: BuildIn) -> dict:
+        def team(slots):
+            picks = [Pick(s.champion, s.role) for s in slots if s and s.champion in self.catalog.by_key]
+            return dict(zip(self.engine.assign(picks), (p.champion for p in picks)))
+        teams = {'blue': team(d.blue), 'red': team(d.red)}
+        side = next((x for x in ('blue', 'red') if d.champion in teams[x].values()), d.side)
+        role = d.championRole or next((r for r, k in teams[side].items() if k == d.champion), None) or self.engine.roles(d.champion)[0]
+        return self.advisor.build(d.champion, role, teams['red' if side == 'blue' else 'blue'])
 
     def analyze(self, d: DraftIn) -> dict:
         def picks(slots):
@@ -123,7 +238,7 @@ class Services:
         ), self.library.player())
 
     def data_status(self) -> dict:
-        return {**self.stats.summary(), 'collector': self.collector.status(), 'keyState': 'none' if not current_key() else self.key_state,
+        return {**self.stats.summary(), 'collector': self.collector.status(), 'keyState': self.key_state,
                 'minimum': MIN_DATA, 'version': self.version}
 
 
@@ -208,7 +323,27 @@ def create_app(services: Optional[Services] = None, web_dir: Path = WEB_DIR, bac
 
     @app.get('/api/live')
     def live() -> dict:
-        return s.live.poll()
+        found = s.live.poll()
+        if found['state'] == 'idle':
+            s.settle_soon()
+        return {**found, 'settled': s.settled}
+
+    @app.get('/api/gear')
+    def gear() -> dict:
+        return {'items': s.gear.items, 'trees': s.gear.trees, 'shards': s.gear.shards, 'spells': s.gear.spells}
+
+    @app.post('/api/build')
+    def build(d: BuildIn) -> dict:
+        if d.champion not in s.catalog.by_key:
+            raise HTTPException(404, 'Unknown champion.')
+        return s.build(d)
+
+    @app.post('/api/client/runes')
+    def import_runes(body: RunesIn) -> dict:
+        if body.champion not in s.catalog.by_key or not s.gear.valid_page(body.primary, body.sub, body.perks):
+            raise HTTPException(400, 'That rune page is not valid.')
+        s.live.import_runes(s.catalog.name(body.champion), body.primary, body.sub, body.perks)
+        return {'ok': True}
 
     # -- coach --------------------------------------------------------------- #
     @app.get('/api/coach')
@@ -256,13 +391,12 @@ def create_app(services: Optional[Services] = None, web_dir: Path = WEB_DIR, bac
     @app.put('/api/riot/key')
     def set_riot_key(body: KeyIn) -> dict:
         save_key(body.key)
-        s.key_state = 'unchecked'
-        return check_key()
+        s.accept_key()
+        return s.data_status()
 
     @app.post('/api/riot/check')
     def check_key() -> dict:
-        s.riot().get(s.library.settings()['riot_region'], '/lol/status/v4/platform-data', max_wait=10)
-        s.key_state = 'ok'
+        s.check_key()
         return s.data_status()
 
     @app.post('/api/riot/import')
@@ -304,7 +438,7 @@ def create_app(services: Optional[Services] = None, web_dir: Path = WEB_DIR, bac
 
     @app.get('/img/{kind}/{key}')
     def champion_image(kind: str, key: int):
-        return image(s.images.champion(kind, key))
+        return image(s.images.item(kind, key) if kind in ('item', 'rune', 'spell') else s.images.champion(kind, key))
 
     root = Path(web_dir).resolve()
 

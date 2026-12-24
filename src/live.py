@@ -1,6 +1,7 @@
-"""Read-only champion select sync through the local League client.
+"""Champion select sync through the local League client.
 
-Never writes to the client and never reads player names, so hidden identities stay hidden.
+Never reads player names, so hidden identities stay hidden. The only thing it ever writes is
+its own rune page, and only when the user asks for it.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import urllib3
 from .config import ROLES
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+PAGE_NAME = 'Draft Assistant'
 _POSITIONS = dict(zip(['top', 'jungle', 'middle', 'bottom', 'utility'], ROLES))
 
 
@@ -92,6 +94,40 @@ class LiveClient:
             except OSError:
                 continue
         return None
+
+    def _call(self, method: str, path: str, body: Optional[dict] = None):
+        lock = self._lockfile()
+        if not lock:
+            raise ValueError('Open the League client first.')
+        try:
+            # Riot's client uses a self-signed local certificate.
+            resp = requests.request(method, f'{lock[4]}://127.0.0.1:{int(lock[2])}{path}', auth=('riot', lock[3]), json=body, verify=False, timeout=5)
+        except requests.RequestException as exc:
+            raise ValueError('The League client did not answer. Try again.') from exc
+        if resp.status_code >= 400:
+            raise ValueError('The League client refused that. Try again once it has finished loading.')
+        return resp.json() if resp.content else None
+
+    def import_runes(self, champion: str, primary: int, sub: int, perks: list[int]) -> None:
+        """Replaces only the page this app made before; pages the user made are never touched."""
+        old = [p for p in self._call('GET', '/lol-perks/v1/pages') if str(p.get('name', '')).startswith(PAGE_NAME) and p.get('isDeletable')]
+        if not old and not self._call('GET', '/lol-perks/v1/inventory').get('canAddCustomPage'):
+            raise ValueError('All your rune pages are in use. Delete one in the League client, then try again.')
+        for page in old:
+            self._call('DELETE', f"/lol-perks/v1/pages/{int(page['id'])}")
+        self._call('POST', '/lol-perks/v1/pages', {
+            'name': f'{PAGE_NAME}: {champion}', 'primaryStyleId': primary, 'subStyleId': sub, 'selectedPerkIds': perks, 'current': True})
+
+    def recent_games(self) -> list[dict]:
+        """The user's own last games: champion, result and start time only."""
+        found = self._call('GET', '/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=9')
+        out = []
+        for g in ((found or {}).get('games') or {}).get('games') or []:
+            players = g.get('participants') or []
+            if len(players) == 1 and g.get('gameDuration', 0) >= 300:
+                out.append({'champion': players[0].get('championId'), 'win': bool((players[0].get('stats') or {}).get('win')),
+                            'started': g.get('gameCreation', 0) / 1000})
+        return out
 
     def poll(self) -> dict:
         lock = self._lockfile()

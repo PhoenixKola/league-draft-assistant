@@ -13,7 +13,7 @@ from .utils import now_iso, read_json
 DEFAULTS: dict[str, Any] = {
     'role': 'mid', 'comfort_weight': 0.5, 'coach_personality': 'pro', 'ollama_mode': 'gpu',
     'ollama_model': OLLAMA_MODEL, 'riot_region': RIOT_REGION, 'riot_id': '', 'sound': True,
-    'motion': 'full', 'live_sync': True, 'onboarded': False,
+    'motion': 'full', 'live_sync': True, 'auto_runes': False, 'onboarded': False,
 }
 _CHECKS = {
     'role': lambda v: v in ROLES,

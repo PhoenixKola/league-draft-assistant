@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional
 
+from .builds import SCHEMA as BUILD_SCHEMA
+
 ROLES = ['top', 'jungle', 'mid', 'adc', 'support']
 
 BASE_PRIOR = 150.0
@@ -223,7 +225,7 @@ class StatsStore:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.execute('PRAGMA journal_mode=WAL')
-        self._conn.executescript(_SCHEMA)
+        self._conn.executescript(_SCHEMA + BUILD_SCHEMA)
         self._conn.commit()
         self.model = Model()
 
@@ -257,6 +259,49 @@ class StatsStore:
             self._conn.commit()
             return self._conn.total_changes - before
 
+    def import_bundle(self, bundle: Path) -> int:
+        """Copies in the matches shipped with the app, once per bundle."""
+        if not Path(bundle).is_file():
+            return 0
+        with self._lock:
+            self._conn.execute('ATTACH ? AS bundle', (str(bundle),))
+            try:
+                stamp = self._conn.execute('PRAGMA bundle.user_version').fetchone()[0]
+                if stamp <= self._conn.execute('PRAGMA main.user_version').fetchone()[0]:
+                    return 0
+                before = self._conn.total_changes
+                for table in ('matches', 'builds'):
+                    self._conn.execute(f'INSERT OR IGNORE INTO main.{table} SELECT * FROM bundle.{table}')
+                self._conn.execute(f'PRAGMA main.user_version = {int(stamp)}')
+                self._conn.commit()
+                return self._conn.total_changes - before
+            finally:
+                self._conn.rollback()
+                self._conn.execute('DETACH bundle')
+
+    def add_builds(self, rows: list[tuple]) -> None:
+        with self._lock:
+            self._conn.executemany(f"INSERT OR REPLACE INTO builds VALUES ({','.join('?' * 13)})", rows)
+            self._conn.commit()
+
+    def missing_builds(self, region: str) -> list[tuple[str, str]]:
+        """(match id, tier) of matches stored before builds were collected, newest first."""
+        patches = self.active_patches()
+        with self._lock:
+            return self._conn.execute(
+                f"""SELECT match_id, tier FROM matches m WHERE region = ? AND patch IN ({','.join('?' * len(patches))})
+                    AND NOT EXISTS (SELECT 1 FROM builds b WHERE b.match_id = m.match_id) ORDER BY played DESC""",
+                (region, *patches)).fetchall()
+
+    def build_rows(self, champion: int, role: int) -> list[tuple]:
+        """(foe, win, spells, runes, items, start, path, skills) for the patches in use."""
+        patches = self.active_patches()
+        with self._lock:
+            return self._conn.execute(
+                f"""SELECT foe, win, spells, runes, items, start, path, skills FROM builds
+                    WHERE champion = ? AND role = ? AND patch IN ({','.join('?' * len(patches))})""",
+                (champion, role, *patches)).fetchall()
+
     def load(self, patches: Optional[tuple] = None) -> list[Match]:
         patches = self.active_patches() if patches is None else patches
         if not patches:
@@ -284,9 +329,10 @@ class StatsStore:
             total = self._conn.execute('SELECT COUNT(*) FROM matches').fetchone()[0]
             regions = dict(self._conn.execute('SELECT region, COUNT(*) FROM matches GROUP BY region'))
             tiers = dict(self._conn.execute('SELECT tier, COUNT(*) FROM matches GROUP BY tier'))
+            builds = self._conn.execute('SELECT COUNT(DISTINCT match_id) FROM builds').fetchone()[0]
         lanes = [v[0] for (c, r, f, fr), v in self.model.vs.items() if r == fr and c < f]
         return {
-            'total': total, 'regions': regions, 'tiers': tiers,
+            'total': total, 'builds': builds, 'regions': regions, 'tiers': tiers,
             'patches': [{'patch': p, 'matches': n} for p, n in self.patches()],
             'activePatches': list(self.model.patches), 'activeMatches': self.model.matches,
             'laneMatchups': len(lanes),
@@ -296,5 +342,6 @@ class StatsStore:
     def clear(self) -> None:
         with self._lock:
             self._conn.execute('DELETE FROM matches')
+            self._conn.execute('DELETE FROM builds')
             self._conn.commit()
         self.model = Model()

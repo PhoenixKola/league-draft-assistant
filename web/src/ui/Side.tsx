@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { img, streamCoach } from '../api'
 import * as D from '../draft'
-import { analyze, fail, lockSuggestion, openChampion, useApp } from '../store'
+import { analyze, fail, lockSuggestion, openChampion, plan, useApp } from '../store'
 import { ROLE_NAME, type Factor, type Side as TeamSide, type Suggestion, type Trait } from '../types'
 import { Button, Empty, Icon, Rich, RoleIcon, Segmented, signed, useName } from './bits'
 import { Select } from './Select'
@@ -43,7 +43,8 @@ function Best({ s, action }: { s: Suggestion; action: string | null }) {
         <ul className="why">{s.reasons.map((r) => <li key={r}>{r}</li>)}{s.risks.map((r) => <li key={r} className="risk">{r}</li>)}</ul>
         <div className="row">
           {action && <Button variant="solid" onClick={() => lockSuggestion(s.champion, 'pick')}>{action} {name(s.champion)}</Button>}
-          <Button onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide the math' : 'Why this score'}</Button>
+          <Button variant={action ? 'quiet' : 'solid'} onClick={() => plan(s.champion)}>See build</Button>
+          <Button variant={action ? 'ghost' : 'quiet'} onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide the math' : 'Why this score'}</Button>
         </div>
         <AnimatePresence initial={false}>{open && <motion.div className="fold" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}><Factors rows={s.factors} /></motion.div>}</AnimatePresence>
       </div>
@@ -63,12 +64,13 @@ function Row({ s, action }: { s: Suggestion; action: string | null }) {
           <span className="rec-meta"><RoleIcon role={s.role} size={13} /><Confidence level={s.confidence} /></span>
           <b className="rec-score">{s.score}</b><ChevronDown size={15} className="chev" aria-hidden />
         </button>
-        {action && <Button variant="quiet" onClick={() => lockSuggestion(s.champion, 'pick')} aria-label={`${action} ${name(s.champion)}`}>{action.split(' ')[0]}</Button>}
+        {action ? <Button variant="quiet" onClick={() => lockSuggestion(s.champion, 'pick')} aria-label={`${action} ${name(s.champion)}`}>{action.split(' ')[0]}</Button>
+          : <Button onClick={() => plan(s.champion)} aria-label={`See the build for ${name(s.champion)}`}>Build</Button>}
       </div>
       <AnimatePresence initial={false}>{open && (
         <motion.div className="fold" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
           <ul className="why">{s.reasons.slice(1).map((r) => <li key={r}>{r}</li>)}{s.risks.map((r) => <li key={r} className="risk">{r}</li>)}</ul>
-          <Factors rows={s.factors} /><Button variant="ghost" onClick={() => openChampion(s.champion)}>Open champion page</Button>
+          <Factors rows={s.factors} /><div className="row"><Button onClick={() => plan(s.champion)}>See build</Button><Button variant="ghost" onClick={() => openChampion(s.champion)}>Open champion page</Button></div>
         </motion.div>)}
       </AnimatePresence>
     </motion.li>

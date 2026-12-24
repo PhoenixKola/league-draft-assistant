@@ -3,12 +3,12 @@ import * as D from '../draft'
 import { commit, pauseSync, redo, reset, saveDraft, setMode, setRole, toast, undo, useApp } from '../store'
 import { ROLE_NAME, ROLES, type Side } from '../types'
 import { Button, RoleIcon, Segmented, useName } from '../ui/bits'
-import { Grid } from '../ui/Grid'
+import { Planner } from '../ui/Planner'
 import { SidePanel } from '../ui/Side'
 import { Stage } from '../ui/Stage'
 
 export function DraftPage() {
-  const { draft, past, future, synced, analysis, boot } = useApp()
+  const { draft, past, future, synced, analysis, boot, panel } = useApp()
   const name = useName()
   const copy = async () => {
     const team = (s: Side) => draft[s].filter(Boolean).map((p) => name(p!.champion)).join(', ') || 'none'
@@ -19,7 +19,7 @@ export function DraftPage() {
     try { await navigator.clipboard.writeText(lines.join('\n')); toast('Draft copied as text.') } catch { toast('Copying is blocked here.', undefined, 'error') }
   }
   return (
-    <main className="draft-page">
+    <main className={`draft-page ${panel === 'build' ? 'planning' : ''}`}>
       <div className="toolbar">
         <Segmented label="Draft mode" value={draft.mode} onChange={setMode} disabled={synced} options={[{ id: 'soloq', label: 'Solo queue' }, { id: 'tournament', label: 'Tournament' }]} />
         <Segmented label="Your side" value={draft.side} onChange={(s) => commit(D.changeSide(draft, s))} disabled={synced} options={[{ id: 'blue', label: 'Blue' }, { id: 'red', label: 'Red' }]} />
@@ -34,7 +34,7 @@ export function DraftPage() {
         <Button onClick={() => saveDraft()} disabled={![...draft.blue, ...draft.red].some(Boolean)}><Save size={15} />Save</Button>
       </div>
       <Stage />
-      <div className="work"><Grid /><SidePanel /></div>
+      <div className="work"><Planner /><SidePanel /></div>
     </main>
   )
 }

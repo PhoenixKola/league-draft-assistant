@@ -20,6 +20,7 @@ ENV_FILE = (DATA_DIR if FROZEN else RESOURCE_DIR) / '.env'
 load_dotenv(ENV_FILE)
 
 SEED_FILE = RESOURCE_DIR / 'data' / 'seeds' / 'champions.json'
+BUNDLED_MATCHES = RESOURCE_DIR / 'data' / 'bundle' / 'matches.db'
 BUNDLED_IMAGES = RESOURCE_DIR / 'data' / 'images'
 WEB_DIR = RESOURCE_DIR / 'web' / 'dist'
 CACHE_DIR = DATA_DIR / 'cache'

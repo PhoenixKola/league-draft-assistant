@@ -33,13 +33,13 @@ export interface Analysis {
 
 export interface Settings {
   role: Role; comfort_weight: number; coach_personality: string; ollama_mode: 'gpu' | 'best' | 'off'; ollama_model: string
-  riot_region: string; riot_id: string; sound: boolean; motion: 'full' | 'reduced'; live_sync: boolean; onboarded: boolean
+  riot_region: string; riot_id: string; sound: boolean; motion: 'full' | 'reduced'; live_sync: boolean; auto_runes: boolean; onboarded: boolean
 }
 export interface PersonalStat { champion: number; role: Role; games: number; wins: number }
 export interface DataStatus {
-  total: number; regions: Record<string, number>; tiers: Record<string, number>; patches: { patch: string; matches: number }[]
+  total: number; builds: number; regions: Record<string, number>; tiers: Record<string, number>; patches: { patch: string; matches: number }[]
   activePatches: string[]; activeMatches: number; laneMatchups: number; laneMatchups50: number; minimum: number; version: number
-  keyState: 'none' | 'unchecked' | 'ok' | 'rejected'
+  keyState: 'none' | 'unchecked' | 'waiting' | 'ok' | 'rejected'
   collector: { running: boolean; stopping: boolean; error: string; added: number; scanned: number; regions: string[]; tier: string; elapsed: number }
 }
 export interface Bootstrap {
@@ -62,4 +62,20 @@ export interface LiveSession {
   side: Side; role: Role | null; turn: string | null; phase: string; timeLeft: number
   blue: (LiveSlot | null)[]; red: (LiveSlot | null)[]; bans: Record<Side, (number | null)[]>
 }
-export interface Live { state: 'offline' | 'idle' | 'drafting'; session?: LiveSession }
+export interface Live { state: 'offline' | 'idle' | 'drafting'; session?: LiveSession; settled?: { count: number; champion?: number; result?: 'win' | 'loss' } }
+
+export interface Rune { id: number; name: string; text: string }
+export interface Gear {
+  items: Record<number, { name: string; gold: number; text: string }>; spells: Record<number, { name: string; text: string }>
+  trees: { id: number; name: string; rows: Rune[][] }[]; shards: Rune[][]
+}
+export interface RunePage { primary: number; sub: number; perks: number[]; games: number; share: number; winRate: number; foeGames: number; foeWins: number }
+export interface Build {
+  champion: number; role: Role; dataRole: Role; games: number; winRate: number | null; ready: boolean
+  threats: { label: string; text: string }[]
+  lane: { champion: number; games: number; winRate: number | null; edge: number; notes: string[]; against: string[] } | null
+  runes?: RunePage[]; spells?: { ids: number[]; share: number; winRate: number }[]
+  skills?: { max: string; start: string; levels: string | null; share: number; games: number } | null
+  start?: { item: number; count: number }[]; core?: { item: number; share: number; minute: number | null }[]
+  boots?: { item: number; share: number }[]; situational?: { item: number; share: number; reason: string }[]; supportItem?: number | null
+}

@@ -8,6 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Optional
 
+from .builds import parse_builds, wants_timeline
 from .riot_api import REGIONS, RiotApi, RiotError
 from .stats import Match, StatsStore
 
@@ -46,6 +47,7 @@ class Collector:
         self.store = store
         self.on_update = on_update
         self.rebuild_every = rebuild_every
+        self.backfill_only = False
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
         self._lock = threading.Lock()
@@ -126,7 +128,12 @@ class Collector:
 
         def fetch(match_id):
             try:
-                return parse_match(api.get(region, f'/lol/match/v5/matches/{match_id}', stop=self._stop), region, tier)
+                payload = api.get(region, f'/lol/match/v5/matches/{match_id}', stop=self._stop)
+                match = parse_match(payload, region, tier)
+                if not match or match.patch not in patches:
+                    return None
+                timeline = api.get(region, f'/lol/match/v5/matches/{match_id}/timeline', stop=self._stop) if wants_timeline(match_id) else None
+                return match, parse_builds(payload, timeline)
             except RiotError as exc:
                 if exc.status in (401, 403):
                     raise
@@ -134,6 +141,13 @@ class Collector:
 
         try:
             with ThreadPoolExecutor(6) as pool:
+                old = [m for m, _ in self.store.missing_builds(region)]
+                for at in range(0, len(old), 24):
+                    if self._stop.is_set():
+                        return
+                    self.store.add_builds([row for f in pool.map(fetch, old[at:at + 24]) if f for row in f[1]])
+                if self.backfill_only:
+                    return
                 for platform in REGIONS[region]:
                     for puuid in self._players(api, platform, tier):
                         if self._stop.is_set():
@@ -141,8 +155,9 @@ class Collector:
                         ids = api.get(region, f'/lol/match/v5/matches/by-puuid/{puuid}/ids',
                                       {'queue': 420, 'count': 30, 'startTime': start}, stop=self._stop)
                         fresh = [i for i in ids if i not in self.store.known_ids(ids)]
-                        found = [m for m in pool.map(fetch, fresh) if m and m.patch in patches]
-                        added = self.store.add_many(found)
+                        found = [f for f in pool.map(fetch, fresh) if f]
+                        added = self.store.add_many([m for m, _ in found])
+                        self.store.add_builds([row for _, rows in found for row in rows])
                         with self._lock:
                             self.added += added
                             self.scanned += len(ids)

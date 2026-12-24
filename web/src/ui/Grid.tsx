@@ -1,7 +1,7 @@
 import { Search } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import * as D from '../draft'
-import { commit, lock, openChampion, setTarget, useApp } from '../store'
+import { commit, lock, openChampion, plan, setTarget, useApp } from '../store'
 import { ROLE_NAME, ROLES, type Champion, type Role, type Side } from '../types'
 import { Button, Icon, RoleIcon, Segmented } from './bits'
 
@@ -21,11 +21,13 @@ export function searchChampions(list: Champion[], query: string): Champion[] {
   return list.map((c) => [rank(c), c] as const).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map(([, c]) => c)
 }
 
+const choose = (key: number) => (useApp.getState().synced ? (plan(key), true) : lock(key))
+
 const Tile = memo(function Tile({ c, used, first, pooled }: { c: Champion; used: boolean; first: boolean; pooled: boolean }) {
   return (
     <button type="button" className={`tile ${used ? 'used' : ''} ${first ? 'first' : ''}`} data-key={c.key} aria-disabled={used} draggable={!used}
       aria-label={`${c.name}${used ? ', already used' : ''}${pooled ? ', in your pool' : ''}`}
-      onClick={() => !used && lock(c.key)} onContextMenu={(e) => { e.preventDefault(); openChampion(c.key) }}
+      onClick={() => (!used || useApp.getState().synced) && choose(c.key)} onContextMenu={(e) => { e.preventDefault(); openChampion(c.key) }}
       onDragStart={(e) => e.dataTransfer.setData('text/champion', String(c.key))}
       onMouseEnter={() => !used && useApp.setState({ preview: c.key })} onMouseLeave={() => useApp.setState({ preview: null })}
       onFocus={() => !used && useApp.setState({ preview: c.key })} onBlur={() => useApp.setState({ preview: null })}>
@@ -37,7 +39,7 @@ const Tile = memo(function Tile({ c, used, first, pooled }: { c: Champion; used:
 
 export function Grid() {
   const { boot, draft, pool, synced } = useApp()
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(() => useApp.getState().typed)
   const [filter, setFilter] = useState<Role | 'all' | 'pool'>('all')
   const input = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -47,11 +49,12 @@ export function Grid() {
     const base = boot!.champions.filter((c) => filter === 'all' || (filter === 'pool' ? pooled.has(c.key) : c.roles.includes(filter)))
     return searchChampions(query ? boot!.champions : base, query)
   }, [boot, query, filter, pooled])
-  const first = query ? list.find((c) => !used.has(c.key)) : undefined
+  const first = query ? list.find((c) => synced || !used.has(c.key)) : undefined
   const { target } = draft
   const tournament = draft.mode === 'tournament'
   const done = tournament && D.step(draft) === 20
 
+  useEffect(() => { if (useApp.getState().typed) { useApp.setState({ typed: '' }); input.current?.focus() } }, [])
   useEffect(() => { box.current?.scrollTo(0, 0) }, [query, filter])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -65,7 +68,7 @@ export function Grid() {
   }, [])
 
   const onInput = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && first) { if (lock(first.key)) setQuery('') }
+    if (e.key === 'Enter' && first) { if (choose(first.key)) setQuery('') }
     if (e.key === 'Escape') { if (query) setQuery(''); else input.current?.blur() }
     if (e.key === 'ArrowDown') { e.preventDefault(); box.current?.querySelector<HTMLElement>('.tile:not(.used)')?.focus() }
     if (e.key === 'Tab' && !e.shiftKey && !tournament && !query) { e.preventDefault(); cycle() }
@@ -94,7 +97,7 @@ export function Grid() {
     { id: `${draft.side}:ban`, label: 'Our ban' }, { id: `${D.other(draft.side)}:ban`, label: 'Their ban' },
   ]
   return (
-    <section className="panel grid-panel" aria-label="Champions">
+    <section className="grid-panel" aria-label="Champions">
       <div className="grid-bar">
         <label className="search">
           <Search size={17} aria-hidden />
@@ -104,7 +107,7 @@ export function Grid() {
         {tournament
           ? <div className="row">{!done && target.kind === 'ban' && !synced && <Button onClick={() => { const n = D.place(draft, D.NO_BAN, useApp.getState().champs); if (n) commit(n) }}>Skip ban</Button>}
               {done && <Button variant="solid" onClick={() => commit(D.nextGame(draft))} data-tip="Locks these ten champions for the rest of the series">Next Fearless game</Button>}</div>
-          : <Segmented label="Add to" value={`${target.side}:${target.kind}`} options={targets} disabled={synced}
+          : !synced && <Segmented label="Add to" value={`${target.side}:${target.kind}`} options={targets}
               onChange={(v) => { const [side, kind] = v.split(':') as [Side, 'pick' | 'ban']; setTarget({ side, kind, index: null }) }} />}
         <Segmented label="Filter by role" value={filter} onChange={setFilter}
           options={[{ id: 'all', label: 'All' }, ...ROLES.map((r) => ({ id: r, label: <RoleIcon role={r} />, title: ROLE_NAME[r] })), { id: 'pool', label: 'Pool' }]} />

@@ -1,4 +1,4 @@
-import type { Analysis, Backtest, Bootstrap, ChampionDetail, DataStatus, Live, PersonalStat, Role, Settings, TierRow } from './types'
+import type { Analysis, Backtest, Bootstrap, Build, ChampionDetail, DataStatus, Gear, Live, PersonalStat, Role, RunePage, Settings, TierRow } from './types'
 import type { Draft } from './draft'
 
 export interface SavedDraft extends Omit<Draft, 'target' | 'series'> {
@@ -31,6 +31,9 @@ export const api = {
   pool: (role: Role, champions: number[]) => call<Record<Role, number[]>>('PUT', `/api/pool/${role}`, { champions }),
   champion: (key: number, role?: Role, signal?: AbortSignal) => call<ChampionDetail>('GET', `/api/champion/${key}${role ? `?role=${role}` : ''}`, undefined, signal),
   tiers: () => call<Partial<Record<Role, TierRow[]>>>('GET', '/api/tiers'),
+  gear: () => call<Gear>('GET', '/api/gear'),
+  build: (d: unknown, signal?: AbortSignal) => call<Build>('POST', '/api/build', d, signal),
+  sendRunes: (champion: number, p: RunePage) => call('POST', '/api/client/runes', { champion, primary: p.primary, sub: p.sub, perks: p.perks }),
   live: () => call<Live>('GET', '/api/live'),
   coachStatus: () => call<{ online: boolean; models: string[] }>('GET', '/api/coach'),
   drafts: () => call<SavedDraft[]>('GET', '/api/drafts'),

@@ -10,7 +10,7 @@ import { RoleIcon, useName } from './bits'
 const same = (a: D.Target, side: Side, kind: string, index: number, first: number) =>
   a.side === side && a.kind === kind && (a.index === index || (a.index === null && index === first))
 
-function PickSlot({ side, index, role, inferred }: { side: Side; index: number; role: Role | null; inferred: boolean }) {
+function PickSlot({ side, index, role, inferred, order }: { side: Side; index: number; role: Role | null; inferred: boolean; order: number }) {
   const { draft, preview, synced, live } = useApp()
   const name = useName()
   const [over, setOver] = useState(false)
@@ -43,7 +43,7 @@ function PickSlot({ side, index, role, inferred }: { side: Side; index: number; 
   }
 
   return (
-    <div className={`slot ${side} ${slot ? 'filled' : ''} ${active ? 'active' : ''} ${mine ? 'mine' : ''} ${over ? 'over' : ''} ${hovering ? 'hovering' : ''}`}
+    <div className={`slot ${side} ${slot ? 'filled' : ''} ${active ? 'active' : ''} ${mine ? 'mine' : ''} ${over ? 'over' : ''} ${hovering ? 'hovering' : ''}`} style={{ order }}
       onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={drop}>
       <button type="button" className="slot-hit" draggable={!!slot && !synced} aria-label={slot ? `${label}, ${side} team. Select slot` : `${label}, ${side} team, empty. Select slot`}
         onDragStart={(e) => e.dataTransfer.setData('text/slot', `${side}:${index}`)} onClick={() => setTarget({ side, kind: 'pick', index })} />
@@ -104,6 +104,8 @@ function Center() {
   } else if (tournament) {
     head = target ? `${target.side === draft.side ? 'Your' : 'Enemy'} ${target.kind}` : 'Draft complete'
     sub = target ? `${D.phaseName(at)}, step ${at + 1} of 20` : `Game ${draft.series.length + 1}`
+  } else if (D.isFull(draft)) {
+    head = 'Draft complete'
   } else if (target) {
     head = `${target.side === draft.side ? 'Your team' : 'Enemy'} ${target.kind}`
     sub = 'Choose a champion'
@@ -134,11 +136,19 @@ export function Stage() {
     if (!slot) return [draft.mode === 'soloq' && !(synced && side !== draft.side) ? ROLES[i] : null, false]
     return [analysis?.roles[side][draft[side].slice(0, i).filter(Boolean).length] ?? null, true]
   }
-  const team = (side: Side) => (
-    <div className={`team ${side}`}>
-      {[0, 1, 2, 3, 4].map((i) => { const [role, inferred] = roleOf(side, i); return <PickSlot key={i} side={side} index={i} role={role} inferred={inferred} /> })}
-    </div>
-  )
+  const team = (side: Side) => {
+    const seats = [0, 1, 2, 3, 4].map((i) => roleOf(side, i))
+    // The client lists enemies in pick order. Show them by likely role, so lanes line up with your team.
+    if (synced && side !== draft.side) {
+      const open = ROLES.filter((r) => !seats.some(([role]) => role === r))
+      seats.forEach((seat, i) => { if (!draft[side][i]) seats[i] = [open.shift() ?? null, true]; else if (!seat[0]) seats[i] = [null, true] })
+    }
+    return (
+      <div className={`team ${side}`}>
+        {seats.map(([role, inferred], i) => <PickSlot key={i} side={side} index={i} role={role} inferred={inferred} order={draft.mode === 'soloq' && role ? ROLES.indexOf(role) : i} />)}
+      </div>
+    )
+  }
   return (
     <section className="stage" aria-label="Draft board">
       <div className="ban-row"><Bans side="blue" /><span className="side-name blue">Blue{draft.side === 'blue' && <em>Your side</em>}</span><span className="side-name red">{draft.side === 'red' && <em>Your side</em>}Red</span><Bans side="red" /></div>
