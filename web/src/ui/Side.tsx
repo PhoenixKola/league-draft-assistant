@@ -6,6 +6,7 @@ import * as D from '../draft'
 import { analyze, fail, lockSuggestion, openChampion, useApp } from '../store'
 import { ROLE_NAME, type Factor, type Side as TeamSide, type Suggestion, type Trait } from '../types'
 import { Button, Empty, Icon, Rich, RoleIcon, Segmented, signed, useName } from './bits'
+import { Select } from './Select'
 
 const KIND: Record<string, string> = { counter: 'Wins lane', lane: 'Good into them', synergy: 'Synergy', comp: 'Fits team', meta: 'Strong now', comfort: 'Your comfort', safe: 'Steady' }
 const CONF = { high: 'Well supported by match data', medium: 'Some match data', low: 'Mostly kit analysis' }
@@ -27,7 +28,7 @@ function Factors({ rows }: { rows: Factor[] }) {
 }
 
 const Confidence = ({ level }: { level: Suggestion['confidence'] }) => (
-  <span className={`conf ${level}`} title={CONF[level]} aria-label={CONF[level]}><i /><i /><i /></span>
+  <span className={`conf ${level}`} data-tip={CONF[level]} aria-label={CONF[level]}><i /><i /><i /></span>
 )
 
 function Best({ s, action }: { s: Suggestion; action: string | null }) {
@@ -89,7 +90,7 @@ function Picks() {
     <>
       <div className="panel-note">
         <span>{enemyTurn ? 'What the enemy may want' : own ? `Alternatives for your ${ROLE_NAME[draft.role].toLowerCase()} pick` : draft.mode === 'soloq' ? `For you, ${ROLE_NAME[draft.role].toLowerCase()}` : 'For your open roles'}</span>
-        <label className="select-inline">Plan<select value={draft.intent} onChange={(e) => { useApp.setState({ draft: { ...draft, intent: e.target.value } }); void analyze() }}>{intent.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}</select></label>
+        <span className="select-inline">Plan<Select label="Plan" value={draft.intent} onChange={(id) => { useApp.setState({ draft: { ...draft, intent: id } }); void analyze() }} options={intent} /></span>
       </div>
       <Best key={best.champion} s={best} action={action} />
       <ul className="recs">{rest.map((s) => <Row key={s.champion} s={s} action={action} />)}</ul>
@@ -134,7 +135,7 @@ function Teams() {
   const head = (side: TeamSide) => (
     <div className={`comp ${side}`}><h4>{side === 'blue' ? 'Blue' : 'Red'}</h4><p>{comp[side].tags.join(', ') || 'Still taking shape'}</p>
       {comp[side].warnings.map((w) => <small key={w} className="risk">{w}</small>)}
-      {comp[side].picks > 0 && <div className="mix" title={`${comp[side].magicShare}% magic damage`}><i style={{ width: `${comp[side].magicShare}%` }} /><small>{comp[side].magicShare}% magic</small><small>{100 - comp[side].magicShare}% physical</small></div>}</div>
+      {comp[side].picks > 0 && <div className="mix" data-tip={`${comp[side].magicShare}% magic damage`}><i style={{ width: `${comp[side].magicShare}%` }} /><small>{comp[side].magicShare}% magic</small><small>{100 - comp[side].magicShare}% physical</small></div>}</div>
   )
   return (
     <>

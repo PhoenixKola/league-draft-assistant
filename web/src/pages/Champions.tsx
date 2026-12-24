@@ -25,7 +25,7 @@ export function ChampionsPage() {
   return (
     <main className="page">
       <header className="page-head"><div><h1>Champions</h1><p>{ranked ? `Ranked by win rate, adjusted for sample size. ${data.activeMatches.toLocaleString()} matches from patches ${data.activePatches.join(' and ')}.` : 'Add match data to rank champions by how they actually perform.'}</p></div>
-        <div className="row"><input className="field" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a champion" aria-label="Find a champion" />
+        <div className="row"><input className="field" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a champion" aria-label="Find a champion" autoComplete="off" spellCheck={false} />
           <Segmented label="Role" value={role} onChange={setRole} options={ROLES.map((r) => ({ id: r, label: <><RoleIcon role={r} size={15} />{ROLE_NAME[r]}</> }))} /></div></header>
       {!ranked && tiers && <div className="notice">No statistics yet. <Button onClick={() => go('data')}>Set up match data</Button></div>}
       <div className="cards">

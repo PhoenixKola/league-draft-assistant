@@ -24,7 +24,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, d
   return (
     <div className="seg" role="radiogroup" aria-label={label}>
       {options.map((o) => (
-        <button key={o.id} type="button" role="radio" aria-checked={o.id === value} aria-label={o.title} title={o.title} disabled={disabled}
+        <button key={o.id} type="button" role="radio" aria-checked={o.id === value} aria-label={o.title} data-tip={o.title} disabled={disabled}
           className={o.id === value ? 'on' : ''} onClick={() => onChange(o.id)}>
           {o.id === value && <motion.i layoutId={`seg-${label}`} className="seg-bg" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
           <span>{o.label}</span>
@@ -60,6 +60,7 @@ export function Modal({ onClose, label, className = '', children }: { onClose: (
     const before = document.activeElement as HTMLElement | null
     if (!box.current!.contains(document.activeElement)) box.current!.focus()
     const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && document.querySelector('.select[aria-expanded=true]')) return
       if (e.key === 'Escape') { e.stopPropagation(); onClose() }
       if (e.key !== 'Tab') return
       const items = [...box.current!.querySelectorAll<HTMLElement>('button:not(:disabled),input,select,a[href],[tabindex="0"]')].filter((x) => x.offsetParent)

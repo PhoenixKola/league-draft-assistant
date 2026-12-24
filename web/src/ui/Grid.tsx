@@ -98,12 +98,12 @@ export function Grid() {
       <div className="grid-bar">
         <label className="search">
           <Search size={17} aria-hidden />
-          <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onInput} placeholder="Type a champion, press Enter" aria-label="Search champions" spellCheck={false} />
+          <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onInput} placeholder="Type a champion, press Enter" aria-label="Search champions" autoComplete="off" spellCheck={false} />
           {first && <kbd>Enter: {first.name}</kbd>}
         </label>
         {tournament
           ? <div className="row">{!done && target.kind === 'ban' && !synced && <Button onClick={() => { const n = D.place(draft, D.NO_BAN, useApp.getState().champs); if (n) commit(n) }}>Skip ban</Button>}
-              {done && <Button variant="solid" onClick={() => commit(D.nextGame(draft))} title="Locks these ten champions for the rest of the series">Next Fearless game</Button>}</div>
+              {done && <Button variant="solid" onClick={() => commit(D.nextGame(draft))} data-tip="Locks these ten champions for the rest of the series">Next Fearless game</Button>}</div>
           : <Segmented label="Add to" value={`${target.side}:${target.kind}`} options={targets} disabled={synced}
               onChange={(v) => { const [side, kind] = v.split(':') as [Side, 'pick' | 'ban']; setTarget({ side, kind, index: null }) }} />}
         <Segmented label="Filter by role" value={filter} onChange={setFilter}

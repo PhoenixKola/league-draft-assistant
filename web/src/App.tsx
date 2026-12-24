@@ -10,6 +10,7 @@ import { boot, dismiss, go, openChampion, pollLive, redo, refreshData, reset, sa
 import { ROLE_NAME, ROLES } from './types'
 import { Button, Icon, Modal, RoleIcon } from './ui/bits'
 import { searchChampions } from './ui/Grid'
+import { Tips } from './ui/Tips'
 
 const NAV: { id: Page; label: string; icon: typeof Swords }[] = [
   { id: 'draft', label: 'Draft', icon: Swords }, { id: 'champions', label: 'Champions', icon: LayoutGrid }, { id: 'pool', label: 'Pool', icon: Users },
@@ -57,7 +58,7 @@ function Palette() {
   useEffect(() => { document.querySelector('.palette [aria-selected=true]')?.scrollIntoView({ block: 'nearest' }) }, [at])
   return (
     <Modal onClose={close} label="Search and commands" className="palette">
-      <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setAt(0) }} placeholder="Champion or command" aria-label="Champion or command" role="combobox" aria-expanded aria-controls="palette-list" aria-activedescendant={items[at] ? `p-${items[at].id}` : undefined}
+      <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setAt(0) }} placeholder="Champion or command" autoComplete="off" spellCheck={false} aria-label="Champion or command" role="combobox" aria-expanded aria-controls="palette-list" aria-activedescendant={items[at] ? `p-${items[at].id}` : undefined}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => Math.min(items.length - 1, i + 1)) }
           if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(0, i - 1)) }
@@ -122,7 +123,7 @@ export function App() {
   return (
     <MotionConfig reducedMotion={settings.motion === 'reduced' ? 'always' : 'user'}>
       <div className="app" data-motion={settings.motion}>
-        <Backdrop /><Top />
+        <Backdrop /><Top /><Tips />
         {detail !== null ? <ChampionPage champion={detail} /> : <motion.div key={page} className="view" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
           {page === 'draft' && <DraftPage />}{page === 'champions' && <ChampionsPage />}{page === 'pool' && <PoolPage />}{page === 'history' && <HistoryPage />}{page === 'data' && <DataPage />}{page === 'settings' && <SettingsPage />}
         </motion.div>}

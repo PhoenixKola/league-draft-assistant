@@ -27,8 +27,8 @@ export function DraftPage() {
         {draft.mode === 'tournament' && !!draft.series.length && <span className="chip">Fearless, game {draft.series.length + 1}: {draft.series.flat().length} champions locked</span>}
         <span className="grow" />
         {synced ? <span className="live"><i />Following your client<Button variant="ghost" onClick={pauseSync}>Pause</Button></span> : <>
-          <Button variant="ghost" className="square" onClick={undo} disabled={!past.length} aria-label="Undo" title="Undo (Ctrl+Z)"><Undo2 size={17} /></Button>
-          <Button variant="ghost" className="square" onClick={redo} disabled={!future.length} aria-label="Redo" title="Redo (Ctrl+Y)"><Redo2 size={17} /></Button>
+          <Button variant="ghost" className="square" onClick={undo} disabled={!past.length} aria-label="Undo" data-tip="Undo (Ctrl+Z)"><Undo2 size={17} /></Button>
+          <Button variant="ghost" className="square" onClick={redo} disabled={!future.length} aria-label="Redo" data-tip="Redo (Ctrl+Y)"><Redo2 size={17} /></Button>
           <Button variant="ghost" onClick={reset} disabled={D.isEmpty(draft) && !draft.series.length}><Trash2 size={15} />Clear</Button></>}
         <Button variant="ghost" onClick={copy} disabled={D.isEmpty(draft)}><Share size={15} />Copy</Button>
         <Button onClick={() => saveDraft()} disabled={![...draft.blue, ...draft.red].some(Boolean)}><Save size={15} />Save</Button>

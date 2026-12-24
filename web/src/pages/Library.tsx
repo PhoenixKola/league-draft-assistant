@@ -6,6 +6,7 @@ import { fail, go, loadSaved, openChampion, openSaved, removeSaved, savePool, se
 import { ROLE_NAME, ROLES, type Role, type TierRow } from '../types'
 import { Button, CloseButton, Empty, Icon, Modal, RoleIcon, Segmented, useName } from '../ui/bits'
 import { searchChampions } from '../ui/Grid'
+import { Select } from '../ui/Select'
 
 function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
   const { boot, pool } = useApp()
@@ -14,7 +15,7 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
   const toggle = (k: number) => savePool(role, pool[role].includes(k) ? pool[role].filter((x) => x !== k) : [...pool[role], k])
   return (
     <Modal onClose={onClose} label={`Choose ${ROLE_NAME[role]} champions`} className="picker">
-      <header><h2>{ROLE_NAME[role]} pool</h2><input className="field" autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && query && list[0]) { void toggle(list[0].key); setQuery('') } }} placeholder="Search all champions" aria-label="Search all champions" /><CloseButton onClick={onClose} /></header>
+      <header><h2>{ROLE_NAME[role]} pool</h2><input className="field" autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && query && list[0]) { void toggle(list[0].key); setQuery('') } }} placeholder="Search all champions" autoComplete="off" aria-label="Search all champions" /><CloseButton onClick={onClose} /></header>
       <div className="tiles">{list.map((c) => { const on = pool[role].includes(c.key); return <button key={c.key} type="button" aria-pressed={on} className={`tile ${on ? 'chosen' : ''}`} onClick={() => toggle(c.key)}><span className="tile-art"><Icon champion={c.key} size={64} /></span><span className="tile-name">{c.name}</span></button> })}</div>
       <footer><span className="dim">{pool[role].length} selected</span><Button variant="solid" onClick={onClose}>Done</Button></footer>
     </Modal>
@@ -28,6 +29,7 @@ export function ImportRecord({ compact = false }: { compact?: boolean }) {
   const [busy, setBusy] = useState(false)
   const run = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!/.+#.+/.test(id)) return toast('Enter your full Riot ID, like Name#EUW.', undefined, 'error')
     setBusy(true)
     try {
       const r = await api.importMe(id, region)
@@ -45,9 +47,9 @@ export function ImportRecord({ compact = false }: { compact?: boolean }) {
   }
   if (data.keyState === 'none') return <div className="notice">Add a Riot API key to import your ranked record. {!compact && <Button onClick={() => go('data')}>Add key</Button>}</div>
   return (
-    <form className="row import" onSubmit={run}>
-      <input className="field" value={id} onChange={(e) => setId(e.target.value)} placeholder="Riot ID, like Name#EUW" aria-label="Riot ID" required pattern=".+#.+" title="Name#TAG" spellCheck={false} />
-      <select className="field" value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Region">{boot!.platforms.map((p) => <option key={p} value={p}>{p.toUpperCase()}</option>)}</select>
+    <form className="row import" onSubmit={run} noValidate>
+      <input className="field" value={id} onChange={(e) => setId(e.target.value)} placeholder="Riot ID, like Name#EUW" aria-label="Riot ID" autoComplete="off" spellCheck={false} />
+      <Select label="Region" value={region} onChange={setRegion} options={boot!.platforms.map((p) => ({ id: p, label: p.toUpperCase() }))} />
       <Button type="submit" variant="solid" disabled={busy}>{busy ? 'Reading your games' : personal.length ? 'Update record' : 'Import record'}</Button>
       {!!personal.length && !busy && <Button onClick={fill}>Add most played to pool</Button>}
     </form>
@@ -83,7 +85,7 @@ export function PoolPage() {
                 </motion.div>) })}
             </AnimatePresence>
             <button type="button" className="pool-add" onClick={() => setPicking(role)}><Plus size={18} />Add {ROLE_NAME[role].toLowerCase()} champions</button>
-            <div className="ideas"><small>{tiers[role]?.length ? 'Winning right now' : 'Common here'}</small><div>{ideas(role).map((k) => <button key={k} type="button" title={`Add ${name(k)}`} aria-label={`Add ${name(k)} to ${ROLE_NAME[role]}`} onClick={() => savePool(role, [...pool[role], k])}><Icon champion={k} size={56} /></button>)}</div></div>
+            <div className="ideas"><small>{tiers[role]?.length ? 'Winning right now' : 'Common here'}</small><div>{ideas(role).map((k) => <button key={k} type="button" data-tip={`Add ${name(k)}`} aria-label={`Add ${name(k)} to ${ROLE_NAME[role]}`} onClick={() => savePool(role, [...pool[role], k])}><Icon champion={k} size={56} /></button>)}</div></div>
           </section>
         ))}
       </div>
@@ -95,7 +97,7 @@ export function PoolPage() {
 function Row({ d }: { d: SavedDraft }) {
   const name = useName()
   const when = new Date(d.timestamp)
-  const team = (side: 'blue' | 'red') => <div className={`mini ${side}`}>{d[side].map((s, i) => (s ? <img key={i} src={img('loading', s.champion)} alt={name(s.champion)} title={name(s.champion)} loading="lazy" /> : <i key={i} />))}</div>
+  const team = (side: 'blue' | 'red') => <div className={`mini ${side}`}>{d[side].map((s, i) => (s ? <img key={i} src={img('loading', s.champion)} alt={name(s.champion)} data-tip={name(s.champion)} loading="lazy" /> : <i key={i} />))}</div>
   return (
     <motion.li layout className={`saved ${d.result ?? ''}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="saved-meta"><b>{Number.isNaN(+when) ? 'Saved draft' : when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</b>

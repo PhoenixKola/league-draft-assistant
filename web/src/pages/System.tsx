@@ -4,6 +4,7 @@ import { api } from '../api'
 import { fail, refreshData, saveSettings, setData, toast, useApp } from '../store'
 import { ROLE_NAME, ROLES, type Backtest, type Settings } from '../types'
 import { Button, RoleIcon, Segmented } from '../ui/bits'
+import { Select } from '../ui/Select'
 
 const REGION: Record<string, string> = { europe: 'Europe', americas: 'Americas', asia: 'Korea and Japan', sea: 'Southeast Asia' }
 const KEY = { none: 'No key added', unchecked: 'Key added, not checked yet', ok: 'Key works', rejected: 'Riot rejected this key' }
@@ -47,7 +48,7 @@ export function DataPage() {
         <p className="dim">{data.activeMatches < data.minimum ? `Statistics switch on at ${data.minimum.toLocaleString()} matches.` : `${data.laneMatchups.toLocaleString()} lane matchups seen, ${data.laneMatchups50.toLocaleString()} with 50 games or more. Around ${goal.toLocaleString()} matches gives solid coverage of common lanes.`}</p>
         {c.running ? <div className="row"><span className="live"><i />{c.stopping ? 'Stopping' : `Collecting: ${c.added.toLocaleString()} new this session`}</span><Button onClick={() => act(api.stopCollect)} disabled={busy || c.stopping}>Stop</Button></div> : <>
           <div className="row checks">{boot!.regions.map((r) => <label key={r} className="check"><input type="checkbox" checked={regions.includes(r)} onChange={() => setRegions(regions.includes(r) ? regions.filter((x) => x !== r) : [...regions, r])} />{REGION[r]}</label>)}</div>
-          <div className="row"><label className="select-inline">Rank<select value={tier} onChange={(e) => setTier(e.target.value)}>{boot!.tiers.map((t) => <option key={t} value={t}>{t === 'MASTER+' ? 'Master and above' : t[0] + t.slice(1).toLowerCase()}</option>)}</select></label>
+          <div className="row"><span className="select-inline">Rank<Select label="Rank" value={tier} onChange={setTier} options={boot!.tiers.map((t) => ({ id: t, label: t === 'MASTER+' ? 'Master and above' : t[0] + t.slice(1).toLowerCase() }))} /></span>
             <Button variant="solid" disabled={busy || !regions.length || data.keyState === 'none'} onClick={() => act(() => api.collect(regions, tier))}>{busy ? 'Starting' : 'Collect matches'}</Button></div></>}
         {c.error && <p className="notice error">{c.error}</p>}
       </section>
@@ -75,12 +76,12 @@ export function SettingsPage() {
       <header className="page-head"><div><h1>Settings</h1><p>Changes save as you make them.</p></div></header>
       <section className="block rows"><h3>Drafting</h3>
         <div><span>Main role<small>Used when you start a new draft</small></span><Segmented label="Main role" value={settings.role} onChange={(role) => set({ role })} options={ROLES.map((r) => ({ id: r, label: <RoleIcon role={r} />, title: ROLE_NAME[r] }))} /></div>
-        <div><label htmlFor="comfort">Comfort<small>How strongly your own champions are favoured</small></label><span className="row"><input id="comfort" type="range" min={0} max={1} step={0.1} value={comfort} onChange={(e) => setComfort(+e.target.value)} onPointerUp={() => set({ comfort_weight: comfort })} onKeyUp={() => set({ comfort_weight: comfort })} /><b className="num">{Math.round(comfort * 100)}%</b></span></div>
+        <div><label htmlFor="comfort">Comfort<small>How strongly your own champions are favoured</small></label><span className="row"><input id="comfort" type="range" min={0} max={1} step={0.1} value={comfort} style={{ '--fill': `${comfort * 100}%` } as React.CSSProperties} onChange={(e) => setComfort(+e.target.value)} onPointerUp={() => set({ comfort_weight: comfort })} onKeyUp={() => set({ comfort_weight: comfort })} /><b className="num">{Math.round(comfort * 100)}%</b></span></div>
       </section>
       <section className="block rows"><h3>Coach</h3>
-        <div><label htmlFor="voice">Voice<small>{boot!.personalities.find((p) => p.id === settings.coach_personality)?.text}</small></label><select id="voice" className="field" value={settings.coach_personality} onChange={(e) => set({ coach_personality: e.target.value })}>{boot!.personalities.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></div>
+        <div><span>Voice<small>{boot!.personalities.find((p) => p.id === settings.coach_personality)?.text}</small></span><Select label="Voice" value={settings.coach_personality} onChange={(coach_personality) => set({ coach_personality })} options={boot!.personalities.map((p) => ({ id: p.id, label: p.label, hint: p.text }))} /></div>
         <div><span>Local AI<small>{!ai ? 'Checking Ollama' : ai.online ? (ai.models.length ? 'Ollama is running' : 'Ollama is running but has no models') : 'Ollama is not running. The coach still writes a summary without it.'}</small></span><Segmented label="Local AI" value={settings.ollama_mode} onChange={(ollama_mode) => set({ ollama_mode })} options={[{ id: 'gpu', label: 'GPU only' }, { id: 'best', label: 'Any hardware' }, { id: 'off', label: 'Off' }]} /></div>
-        {!!ai?.models.length && <div><label htmlFor="model">Model</label><select id="model" className="field" value={ai.models.includes(settings.ollama_model) ? settings.ollama_model : ai.models[0]} onChange={(e) => set({ ollama_model: e.target.value })}>{ai.models.map((m) => <option key={m}>{m}</option>)}</select></div>}
+        {!!ai?.models.length && <div><span>Model</span><Select label="Model" value={ai.models.includes(settings.ollama_model) ? settings.ollama_model : ai.models[0]} onChange={(ollama_model) => set({ ollama_model })} options={ai.models.map((m) => ({ id: m, label: m }))} /></div>}
       </section>
       <section className="block rows"><h3>Feel</h3>
         <div><span>Sounds<small>Short cues when a pick or ban locks</small></span><Segmented label="Sounds" value={settings.sound ? 'on' : 'off'} onChange={(v) => set({ sound: v === 'on' })} options={[{ id: 'on', label: 'On' }, { id: 'off', label: 'Off' }]} /></div>

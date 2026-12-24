@@ -60,7 +60,7 @@ function PickSlot({ side, index, role, inferred }: { side: Side; index: number; 
       {!slot && !ghost && <span className="slot-mark">{draft.mode === 'soloq' && role ? <RoleIcon role={role} size={26} /> : <b>{side === 'blue' ? 'B' : 'R'}{index + 1}</b>}</span>}
       <div className="slot-foot">
         {slot && role && (draft.mode === 'tournament'
-          ? <button type="button" className={`role-tag ${inferred ? 'inferred' : ''}`} onClick={nextRole} title={inferred ? 'Likely role. Click to change' : 'Click to change role'} aria-label={`Role: ${ROLE_NAME[role]}. Change role`}><RoleIcon role={role} size={12} />{ROLE_NAME[role]}</button>
+          ? <button type="button" className={`role-tag ${inferred ? 'inferred' : ''}`} onClick={nextRole} data-tip={inferred ? 'Likely role. Click to change' : 'Click to change role'} aria-label={`Role: ${ROLE_NAME[role]}. Change role`}><RoleIcon role={role} size={12} />{ROLE_NAME[role]}</button>
           : <span className="role-tag"><RoleIcon role={role} size={12} />{ROLE_NAME[role]}</span>)}
         <span className="slot-name">{ghost ? name(ghost) : label}</span>
         {mine && <span className="you">You</span>}
@@ -81,7 +81,7 @@ function Bans({ side }: { side: Side }) {
           <button key={i} type="button" className={`ban ${b !== null ? 'filled' : ''} ${active ? 'active' : ''}`}
             onClick={() => (b !== null && !synced ? commit(D.clear(draft, side, 'ban', i)) : setTarget({ side, kind: 'ban', index: i }))}
             onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const c = +e.dataTransfer.getData('text/champion'); if (c) lock(c, { side, kind: 'ban', index: i }) }}
-            title={b ? `${name(b)} (click to remove)` : b === D.NO_BAN ? 'No ban' : undefined} aria-label={b ? `Banned ${name(b)}. Remove` : b === D.NO_BAN ? 'No ban. Remove' : `Ban ${i + 1}, ${side} team, empty`}>
+            data-tip={b ? `${name(b)} (click to remove)` : b === D.NO_BAN ? 'No ban' : undefined} aria-label={b ? `Banned ${name(b)}. Remove` : b === D.NO_BAN ? 'No ban. Remove' : `Ban ${i + 1}, ${side} team, empty`}>
             {b ? <motion.img initial={{ scale: 1.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.3 }} src={img('icon', b)} alt="" /> : active && preview ? <img className="ghost" src={img('icon', preview)} alt="" /> : null}
           </button>
         )
@@ -111,7 +111,7 @@ function Center() {
   return (
     <div className="center">
       <motion.div key={head} className={`turn ${target?.side ?? ''}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><b>{head}</b><span>{sub}</span></motion.div>
-      <div className="edge" title={edge === null ? undefined : 'Estimated from win rates, lane matchups and pairings in collected matches. Picks alone, not player skill.'}>
+      <div className="edge" data-tip={edge === null ? undefined : 'Estimated from win rates, lane matchups and pairings in collected matches. Picks alone, not player skill.'}>
         {edge === null ? <p className="edge-none">{!analysis?.hasData ? 'Add match data to see the draft edge' : 'Draft edge appears once both teams have a pick'}</p> : (
           <>
             <div className="edge-nums"><b className="blue">{edge.toFixed(1)}</b><b className="red">{(100 - edge).toFixed(1)}</b></div>
