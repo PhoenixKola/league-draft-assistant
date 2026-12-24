@@ -100,7 +100,7 @@ class Services:
         self.catalog = catalog or Catalog()
         self.db = Database(Path(db_path))
         self.library = Library(self.db, self.catalog)
-        self.stats = StatsStore(Path(stats_path))
+        self.stats = StatsStore(Path(stats_path), enough=MIN_DATA)
         self.engine = Engine(self.catalog)
         self.gear = Gear()
         self.advisor = Advisor(self.catalog, self.stats, self.engine, self.gear)
@@ -238,8 +238,16 @@ class Services:
         ), self.library.player())
 
     def data_status(self) -> dict:
-        return {**self.stats.summary(), 'collector': self.collector.status(), 'keyState': self.key_state,
-                'minimum': MIN_DATA, 'version': self.version}
+        summary = self.stats.summary()
+        return {**summary, 'collector': self.collector.status(), 'keyState': self.key_state, 'minimum': MIN_DATA,
+                'version': self.version, 'patch': self.catalog.patch, 'outdated': self.outdated_patches(summary)}
+
+    def outdated_patches(self, summary: dict) -> list[str]:
+        """Old patches the advice still rests on, or nothing when most matches in use are recent."""
+        counts = {p['patch']: p['matches'] for p in summary['patches']}
+        active, recent = summary['activePatches'], self.catalog.recent_patches()
+        old = [p for p in active if p not in recent]
+        return old if sum(counts.get(p, 0) for p in old) * 2 > sum(counts.get(p, 0) for p in active) else []
 
 
 def create_app(services: Optional[Services] = None, web_dir: Path = WEB_DIR, background: bool = True) -> FastAPI:

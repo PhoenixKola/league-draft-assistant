@@ -1,4 +1,4 @@
-import { Command, History, LayoutGrid, Database, Settings as Cog, Swords, Users } from 'lucide-react'
+import { Command, History, TriangleAlert, X, LayoutGrid, Database, Settings as Cog, Swords, Users } from 'lucide-react'
 import { AnimatePresence, motion, MotionConfig } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
 import { img } from './api'
@@ -6,7 +6,7 @@ import { ChampionPage, ChampionsPage } from './pages/Champions'
 import { DraftPage } from './pages/Draft'
 import { HistoryPage, ImportRecord, PoolPage } from './pages/Library'
 import { DataPage, SettingsPage } from './pages/System'
-import { boot, dismiss, go, openChampion, pollLive, redo, refreshData, reset, saveDraft, savePool, saveSettings, setMode, setRole, undo, useApp, type Page } from './store'
+import { boot, dismiss, go, openChampion, pollLive, redo, refreshData, reset, saveDraft, savePool, saveSettings, setMode, setRole, undo, updateMatches, useApp, type Page } from './store'
 import { ROLE_NAME, ROLES } from './types'
 import { Button, Icon, Modal, RoleIcon } from './ui/bits'
 import { searchChampions } from './ui/Grid'
@@ -19,7 +19,7 @@ const NAV: { id: Page; label: string; icon: typeof Swords }[] = [
 const Mark = () => <svg viewBox="0 0 40 40" width="26" height="26" aria-hidden><path d="M2 2h16v24L2 38z" fill="var(--blue)" /><path d="M38 2H22v24l16 12z" fill="var(--red)" /></svg>
 
 function Top() {
-  const { page, boot: b, data, live, synced } = useApp()
+  const { page, data, live, synced } = useApp()
   return (
     <header className="top">
       <button type="button" className="brand" onClick={() => go('draft')} aria-label="League Draft Assistant, go to draft"><Mark /><b>Draft Assistant</b></button>
@@ -30,9 +30,29 @@ function Top() {
       <span className="grow" />
       {data.collector.running && <button type="button" className="live" onClick={() => go('data')}><i />{data.total.toLocaleString()} matches</button>}
       {live.state !== 'offline' && <span className="live ok"><i />{synced ? 'Live' : 'Client connected'}</span>}
-      <span className="patch">Patch {b!.patch}</span>
+      <span className="patch">Patch {data.patch}</span>
       <Button className="cmd" onClick={() => useApp.setState({ palette: true })}><Command size={14} />Search<kbd>Ctrl K</kbd></Button>
     </header>
+  )
+}
+
+function Outdated() {
+  const { data, page } = useApp()
+  const [hidden, setHidden] = useState('')
+  const [busy, setBusy] = useState(false)
+  const onData = page === 'data'
+  if (!data.outdated.length || (hidden === data.patch && !onData)) return null
+  const collecting = data.collector.running
+  const next = collecting ? 'Newer matches are being collected and take over once there are enough.'
+    : !onData ? 'Win rates, builds and runes may be wrong for the current game.'
+    : data.keyState === 'ok' ? 'Press Collect matches to update.' : 'Paste a new Riot key below, then press Collect matches.'
+  return (
+    <div className="outdated" role="status">
+      <TriangleAlert size={17} aria-hidden />
+      <p><b>Your match data is from {data.outdated.length > 1 ? 'patches' : 'patch'} {[...data.outdated].reverse().join(' and ')}. The game is on {data.patch}.</b> {next}</p>
+      {!onData && <><Button disabled={busy} onClick={async () => { setBusy(true); await updateMatches(); setBusy(false) }}>{collecting ? 'See progress' : 'Update match data'}</Button>
+        <Button variant="ghost" className="square" onClick={() => setHidden(data.patch)} aria-label="Hide until the next patch or restart" data-tip="Hide until the next patch or restart"><X size={16} /></Button></>}
+    </div>
   )
 }
 
@@ -123,7 +143,7 @@ export function App() {
   return (
     <MotionConfig reducedMotion={settings.motion === 'reduced' ? 'always' : 'user'}>
       <div className="app" data-motion={settings.motion}>
-        <Backdrop /><Top /><Tips />
+        <Backdrop /><Top /><div><Outdated /></div><Tips />
         {detail !== null ? <ChampionPage champion={detail} /> : <motion.div key={page} className="view" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
           {page === 'draft' && <DraftPage />}{page === 'champions' && <ChampionsPage />}{page === 'pool' && <PoolPage />}{page === 'history' && <HistoryPage />}{page === 'data' && <DataPage />}{page === 'settings' && <SettingsPage />}
         </motion.div>}

@@ -8,12 +8,12 @@ import { SidePanel } from '../ui/Side'
 import { Stage } from '../ui/Stage'
 
 export function DraftPage() {
-  const { draft, past, future, synced, analysis, boot, panel } = useApp()
+  const { draft, past, future, synced, analysis, data, panel } = useApp()
   const name = useName()
   const copy = async () => {
     const team = (s: Side) => draft[s].filter(Boolean).map((p) => name(p!.champion)).join(', ') || 'none'
     const bans = [...draft.bans.blue, ...draft.bans.red].filter(Boolean).map((b) => name(b!)).join(', ') || 'none'
-    const lines = [`Draft, patch ${boot!.patch}`, `Blue: ${team('blue')}`, `Red: ${team('red')}`, `Bans: ${bans}`]
+    const lines = [`Draft, patch ${data.patch}`, `Blue: ${team('blue')}`, `Red: ${team('red')}`, `Bans: ${bans}`]
     if (analysis?.edge != null) lines.push(`Draft edge: Blue ${analysis.edge.toFixed(1)}, Red ${(100 - analysis.edge).toFixed(1)}`)
     if (analysis?.picks.length) lines.push(`Suggested: ${analysis.picks.slice(0, 3).map((p) => `${name(p.champion)} (${p.score}, ${p.reasons[0]})`).join('; ')}`)
     try { await navigator.clipboard.writeText(lines.join('\n')); toast('Draft copied as text.') } catch { toast('Copying is blocked here.', undefined, 'error') }

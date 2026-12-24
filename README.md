@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File dist\install.ps1
 
 A Riot API key is only needed to collect matches or import your ranked record. Everything else works without one.
 
-Open **Match data**, paste a Riot API key and press **Collect matches**. The app keeps the two newest patches. Statistics switch on at 1,000 matches, and about 20,000 gives solid coverage of common lanes. Development keys expire after 24 hours, but collected matches stay.
+Open **Match data**, paste a Riot API key and press **Collect matches**. The app keeps the two newest patches. Statistics switch on at 1,000 matches, and about 20,000 gives solid coverage of common lanes. Development keys expire after 24 hours, but collected matches stay. When a newer patch makes your matches outdated, the app says so and offers to update them. Older matches stay in use until 1,000 newer ones are in.
 
 Small samples are pulled toward average, so a few lucky games never look like a strong counter. **Run the test** on the same page checks the predictions on matches the model has not seen. Draft decides only a small part of a game, so expect results in the mid 50s.
 

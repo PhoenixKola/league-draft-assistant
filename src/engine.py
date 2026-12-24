@@ -184,9 +184,9 @@ class Engine:
             meta = model.base_logit(key, ri) * WR
             add('meta', 'Patch strength', clamp(meta * POINTS_PER_WR, -12, 12), f'{w / n * 100:.1f}% win rate over {n:,} games')
             if meta >= 1.2 and n >= 150:
-                reasons.append((meta * 2, f'Winning {w / n * 100:.1f}% this patch'))
+                reasons.append((meta * 2, f'Winning {w / n * 100:.1f}% of {n:,} games'))
             elif meta <= -1.5:
-                risks.append(f'Winning only {w / n * 100:.1f}% this patch')
+                risks.append(f'Winning only {w / n * 100:.1f}% of {n:,} games')
 
         lane_games, lane_edge = 0, 0.0
         foe = enemy.get(role)

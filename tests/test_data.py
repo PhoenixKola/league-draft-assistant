@@ -98,6 +98,21 @@ def test_stats_store_deduplicates_and_keeps_two_patches(tmp_path, catalog):
     store.close()
 
 
+def test_old_matches_stay_in_use_until_there_are_enough_new_ones(tmp_path, catalog):
+    store = StatsStore(tmp_path / 's.db', enough=30)
+    from dataclasses import replace
+
+    def add(patch, count):
+        store.add_many([replace(m, match_id=f'{patch}-{m.match_id}', patch=patch) for m in make_matches(catalog, count)])
+    add('16.23', 20), add('16.24', 40)
+    assert store.active_patches() == ('16.24', '16.23')
+    add('17.9', 5), add('17.10', 5)
+    assert store.active_patches() == ('17.10', '17.9', '16.24')
+    add('17.10', 30)
+    assert store.active_patches() == ('17.10', '17.9')
+    store.close()
+
+
 # -- Riot --------------------------------------------------------------------- #
 class Response:
     def __init__(self, status=200, body=None, headers=None):

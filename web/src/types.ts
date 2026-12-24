@@ -38,7 +38,7 @@ export interface Settings {
 export interface PersonalStat { champion: number; role: Role; games: number; wins: number }
 export interface DataStatus {
   total: number; builds: number; regions: Record<string, number>; tiers: Record<string, number>; patches: { patch: string; matches: number }[]
-  activePatches: string[]; activeMatches: number; laneMatchups: number; laneMatchups50: number; minimum: number; version: number
+  patch: string; outdated: string[]; activePatches: string[]; activeMatches: number; laneMatchups: number; laneMatchups50: number; minimum: number; version: number
   keyState: 'none' | 'unchecked' | 'waiting' | 'ok' | 'rejected'
   collector: { running: boolean; stopping: boolean; error: string; added: number; scanned: number; regions: string[]; tier: string; elapsed: number }
 }

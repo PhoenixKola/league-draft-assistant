@@ -92,6 +92,30 @@ def test_unknown_champions_do_not_crash_analysis(web):
     assert web.post('/api/analyze', json={'blue': slots(424242), 'bans': {'red': [-1, None, 999999]}}).status_code == 200
 
 
+def test_outdated_matches_are_reported(web, services, catalog):
+    from dataclasses import replace
+    rows = make_matches(catalog, 1300)
+
+    def status(version, *groups):
+        services.catalog.version = version
+        services.stats.clear()
+        for patch, count in groups:
+            services.stats.add_many([replace(m, match_id=f'{patch}-{m.match_id}', patch=patch) for m in rows[:count]])
+        services.stats.rebuild()
+        return web.get('/api/data').json()
+    before = catalog.version
+    try:
+        assert status('17.10.1')['outdated'] == []
+        assert status('16.24.1', ('16.23', 300), ('16.24', 900))['outdated'] == []
+        assert status('16.25.1', ('16.23', 300), ('16.24', 900))['outdated'] == []
+        old = status('17.10.1', ('16.23', 300), ('16.24', 900))
+        assert old['outdated'] == ['16.24', '16.23'] and old['patch'] == '17.10' and old['activeMatches'] == 1200
+        assert status('17.10.1', ('16.24', 1200), ('17.9', 50), ('17.10', 50))['outdated'] == ['16.24']
+        assert status('17.10.1', ('16.24', 1200), ('17.9', 500), ('17.10', 600))['outdated'] == []
+    finally:
+        catalog.version = before
+
+
 def test_published_statistics_reach_the_analysis(web, services, catalog):
     services.stats.add_many(make_matches(catalog, 1200))
     services.stats.rebuild()

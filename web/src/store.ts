@@ -286,8 +286,23 @@ export async function refreshData() {
     const data = await api.data()
     const changed = data.version !== get().data?.version
     set({ data })
-    if (changed) void analyze()
+    if (changed) {
+      void analyze()
+      api.gear().then((gear) => set({ gear }), () => {})
+    }
+    const known = get().boot
+    if (known && data.patch !== known.patch) {
+      const fresh = await api.bootstrap()
+      set({ boot: { ...known, patch: fresh.patch, champions: fresh.champions }, champs: new Map(fresh.champions.map((c) => [c.key, c])) })
+    }
     return data
   } catch { return null }
+}
+/** Opens the match data page and starts collecting there if a key is saved. */
+export async function updateMatches() {
+  const { data, boot } = get()
+  go('data')
+  if (data.keyState === 'none' || data.collector.running) return
+  try { setData(await api.collect(boot!.regions, data.collector.tier || 'MASTER+')) } catch (e) { fail(e); void refreshData() }
 }
 export const setData = (data: DataStatus) => set({ data })

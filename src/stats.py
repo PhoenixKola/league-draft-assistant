@@ -219,9 +219,9 @@ def backtest(matches: Iterable[Match], holdout: float = 0.2, seed: int = 7) -> d
 class StatsStore:
     """Owns the match database and publishes an immutable-by-convention Model."""
 
-    def __init__(self, path: Path, patch_window: int = 2):
+    def __init__(self, path: Path, patch_window: int = 2, enough: int = 0):
         self.path = Path(path)
-        self.patch_window = patch_window
+        self.patch_window, self.enough = patch_window, enough
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.execute('PRAGMA journal_mode=WAL')
@@ -239,7 +239,14 @@ class StatsStore:
         return sorted(rows, key=lambda r: patch_key(r[0]), reverse=True)
 
     def active_patches(self) -> tuple:
-        return tuple(p for p, _ in self.patches()[:self.patch_window])
+        """The newest patches, plus older ones for as long as the newest have too few matches to be useful."""
+        active, matches = [], 0
+        for patch, count in self.patches():
+            if len(active) >= self.patch_window and matches >= self.enough:
+                break
+            active.append(patch)
+            matches += count
+        return tuple(active)
 
     def known_ids(self, ids: list[str]) -> set:
         if not ids:
