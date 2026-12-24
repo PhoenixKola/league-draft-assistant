@@ -94,8 +94,9 @@ def run_window() -> None:
                                    background_color=BACKGROUND, maximized=True)
     webview.start(load, private_mode=False, storage_path=str(DATA_DIR / 'webview'))
     for server, thread in running:
-        server.should_exit = True
-        thread.join(5)
+        server.should_exit = server.force_exit = True
+        thread.join(1)
+    os._exit(0)  # background downloads would otherwise keep the closed app alive; every save is already on disk
 
 
 def main() -> None:
